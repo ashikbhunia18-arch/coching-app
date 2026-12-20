@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  createUserWithEmailAndPassword,
+  getRedirectResult,
   onAuthStateChanged,
-  signInWithEmailAndPassword,
+  signInWithPopup,
+  signInWithRedirect,
   signOut,
-  updateProfile,
   User,
 } from 'firebase/auth';
 import { Loader2 } from 'lucide-react';
@@ -29,7 +29,8 @@ import {
   getSubjectSyllabus,
   serializeSyllabusContext,
 } from './data/syllabus';
-import { auth } from './firebase';
+import { auth, googleProvider } from './firebase';
+import { apiUrl } from './lib/api';
 import {
   createUserProfile,
   deleteStudyHistoryEntry,
@@ -40,26 +41,16 @@ import {
   saveStudyHistory,
   updateUserProfile,
 } from './lib/firestoreService';
-import { apiUrl } from './lib/api';
 import { stopAllSpeech } from './lib/speech';
 import {
-  clearAllLocalData,
   clearLockedSubjectCombination,
   clearStoredSession,
-  createDefaultLocalProfile,
-  deleteLocalDoubt,
-  loadGuestMode,
-  loadLocalDoubts,
-  loadLocalExams,
   loadLockedSubjectCombination,
   loadPreferredLanguage,
   loadSelectedSemester,
   loadStoredProfile,
   loadSubjectCombination,
-  LOCAL_USER_ID,
   saveGuestMode,
-  saveLocalDoubt,
-  saveLocalExam,
   saveLockedSubjectCombination,
   savePreferredLanguage,
   saveSelectedSemester,
@@ -111,52 +102,35 @@ function getPageTitle(route: RouteState): string {
   }
 }
 
-function loadInitialGuestProfile(): UserProfile {
-  const preferredLang = loadPreferredLanguage();
-  const saved = loadStoredProfile(LOCAL_USER_ID);
-  if (saved) {
-    const normalized: UserProfile = {
-      ...saved,
-      uid: LOCAL_USER_ID,
-      preferredLanguage: saved.preferredLanguage || preferredLang,
-    };
-    saveStoredProfile(normalized);
-    return normalized;
+function isInIframe(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
   }
-  const fresh = createDefaultLocalProfile(preferredLang);
-  saveStoredProfile(fresh);
-  return fresh;
 }
 
-function mapFirebaseAuthError(err: unknown): string {
+function mapGoogleAuthError(err: unknown): string {
   const code =
     err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
   switch (code) {
-    case 'auth/invalid-credential':
-    case 'auth/wrong-password':
-    case 'auth/user-not-found':
-      return 'Incorrect email or password. Please check your details and try again.';
-    case 'auth/email-already-in-use':
-      return 'An account with this email already exists. Switch to Sign In instead.';
-    case 'auth/weak-password':
-      return 'Password must be at least 6 characters long.';
-    case 'auth/invalid-email':
-      return 'Please enter a valid email address.';
-    case 'auth/operation-not-allowed':
-      return 'Email & Password sign-in is not enabled in Firebase Console yet. Enable it under Authentication → Sign-in method, or tap Continue as Guest.';
-    case 'auth/too-many-requests':
-      return 'Too many attempts. Please wait a minute and try again.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Sign-in was cancelled. Tap Continue with Google to try again.';
+    case 'auth/popup-blocked':
+      return 'Google Sign-In popup was blocked. Please allow popups or open VidyaPath in Chrome.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized in Firebase Console. Add it under Authentication → Settings → Authorized domains.';
     case 'auth/network-request-failed':
-      return 'Network error. Please check your internet connection or tap Continue as Guest.';
+      return 'Network error. Please check your internet connection and try again.';
     default:
-      return err instanceof Error ? err.message : 'Unable to authenticate right now. Please try again.';
+      return err instanceof Error ? err.message : 'Unable to sign in with Google right now. Please try again.';
   }
 }
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [fbUser, setFbUser] = useState<User | null>(null);
-  const [isGuest, setIsGuest] = useState<boolean>(() => loadGuestMode());
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -164,33 +138,26 @@ export default function App() {
   const [setupSaving, setSetupSaving] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
 
-  const [profile, setProfile] = useState<UserProfile>(() =>
-    loadGuestMode() ? loadInitialGuestProfile() : createDefaultLocalProfile(loadPreferredLanguage()),
-  );
+  const [profile, setProfile] = useState<UserProfile | null>(() => loadStoredProfile());
   const [language, setLanguage] = useState<string>(() => loadPreferredLanguage());
   const [routeStack, setRouteStack] = useState<RouteState[]>([INITIAL_ROUTE]);
   const [protectionToast, setProtectionToast] = useState<string | null>(null);
 
-  const [doubts, setDoubts] = useState<StudyHistoryEntry[]>(() =>
-    loadGuestMode() ? loadLocalDoubts() : [],
-  );
-  const [exams, setExams] = useState<ExamResult[]>(() =>
-    loadGuestMode() ? loadLocalExams() : [],
-  );
+  const [doubts, setDoubts] = useState<StudyHistoryEntry[]>([]);
+  const [exams, setExams] = useState<ExamResult[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
 
   const [solutionLoading, setSolutionLoading] = useState(false);
   const [solutionError, setSolutionError] = useState<string | null>(null);
   const [solutionSaved, setSolutionSaved] = useState(false);
 
-  const pendingStudentNameRef = useRef<string>('');
+  const lastBackPressRef = useRef<number>(0);
+  const skipNextPopRef = useRef<boolean>(false);
   const toastTimerRef = useRef<number | null>(null);
   const stackRef = useRef<RouteState[]>(routeStack);
   stackRef.current = routeStack;
 
-  const isAuthenticated = Boolean(fbUser);
-  const activeGuestMode = !isAuthenticated && isGuest;
-  const userKey = fbUser ? fbUser.uid : LOCAL_USER_ID;
+  const userKey = fbUser ? fbUser.uid : '';
   const currentRoute = routeStack[routeStack.length - 1] ?? INITIAL_ROUTE;
   const isAdmin = Boolean(fbUser && fbUser.email === ADMIN_EMAIL && fbUser.emailVerified);
 
@@ -204,34 +171,34 @@ export default function App() {
     }, 2200);
   }, []);
 
-  // Firebase Auth state listener
+  // Complete any redirect-based Google sign-in result on app launch
   useEffect(() => {
+    getRedirectResult(auth).catch((err) => {
+      if (err) {
+        setAuthError(mapGoogleAuthError(err));
+      }
+    });
+  }, []);
+
+  // Firebase Auth state listener (Google Login only)
+  useEffect(() => {
+    saveGuestMode(false);
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFbUser(user);
-      setAuthError(null);
       setSetupError(null);
 
       if (!user) {
         setNeedsProfileSetup(false);
-        const guestEnabled = loadGuestMode();
-        setIsGuest(guestEnabled);
-        if (guestEnabled) {
-          setProfile(loadInitialGuestProfile());
-          setDoubts(loadLocalDoubts());
-          setExams(loadLocalExams());
-        } else {
-          setDoubts([]);
-          setExams([]);
-        }
+        setProfile(null);
+        setDoubts([]);
+        setExams([]);
         setHistoryLoading(false);
         setAuthReady(true);
         return;
       }
 
-      // Signed in with Firebase Email & Password
-      saveGuestMode(false);
-      setIsGuest(false);
-
+      setAuthError(null);
       const loginTime = new Date().toISOString();
       saveStoredSession({
         uid: user.uid,
@@ -264,7 +231,7 @@ export default function App() {
             setDoubts(remoteDoubts);
             setExams(remoteExams);
           } catch {
-            // Keep existing local state if list fails temporarily
+            // Keep existing list if temporary read failure
           } finally {
             setHistoryLoading(false);
           }
@@ -274,7 +241,6 @@ export default function App() {
           setExams([]);
         }
       } catch {
-        // Fallback smoothly if Firestore read fails right after sign-in
         if (cachedProfile) {
           setProfile(cachedProfile);
           setNeedsProfileSetup(false);
@@ -359,44 +325,135 @@ export default function App() {
     };
   }, [showProtectionNotice]);
 
-  // Browser History API synchronization so hardware/gesture Back navigates inside the app
+  // Native Capacitor Android Back button + Browser History API synchronization
   useEffect(() => {
     try {
-      window.history.replaceState({ depth: 0, screen: 'home' }, '');
-      window.history.pushState({ depth: 0, screen: 'home', guard: true }, '');
+      window.history.replaceState({ vpDepth: 0, screen: 'root' }, '');
+      window.history.pushState({ vpDepth: 0, screen: 'home', guard: true }, '');
     } catch {
       // Ignore sandbox history restrictions
     }
 
-    const handlePopState = () => {
+    const handleBackAction = (fromNative: boolean) => {
       stopAllSpeech();
       const current = stackRef.current;
+
       if (current.length > 1) {
+        const nextLen = current.length - 1;
         setRouteStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
-      } else {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+
+        if (!fromNative) {
+          const st = window.history.state as { vpDepth?: number; screen?: string } | null;
+          if (!st || st.screen === 'root') {
+            try {
+              window.history.pushState({ vpDepth: nextLen - 1, screen: 'guard', guard: true }, '');
+            } catch {
+              // Ignore
+            }
+          }
+        }
+        return;
+      }
+
+      // Already on Home (or Login) root: require double-back within 2s to exit
+      const now = Date.now();
+      const capApp = (
+        window as {
+          Capacitor?: {
+            Plugins?: {
+              App?: {
+                exitApp?: () => Promise<void> | void;
+              };
+            };
+          };
+        }
+      ).Capacitor?.Plugins?.App;
+
+      if (now - lastBackPressRef.current < 2000) {
+        if (fromNative && capApp?.exitApp) {
+          capApp.exitApp();
+        }
+        return;
+      }
+
+      lastBackPressRef.current = now;
+      showProtectionNotice('Press back again to exit VidyaPath.');
+      if (!fromNative) {
         try {
-          window.history.pushState({ depth: 0, screen: 'home', guard: true }, '');
+          window.history.pushState({ vpDepth: 0, screen: 'home', guard: true }, '');
         } catch {
           // Ignore
         }
       }
     };
 
+    const handlePopState = () => {
+      if (skipNextPopRef.current) {
+        skipNextPopRef.current = false;
+        return;
+      }
+      handleBackAction(false);
+    };
+
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+
+    // Register Capacitor native Android hardware/gesture backButton listener if available
+    interface ListenerHandle {
+      remove?: () => Promise<void> | void;
+    }
+    const capAppPlugin = (
+      window as {
+        Capacitor?: {
+          isNativePlatform?: () => boolean;
+          Plugins?: {
+            App?: {
+              addListener?: (
+                eventName: 'backButton',
+                cb: (info?: { canGoBack?: boolean }) => void,
+              ) => Promise<ListenerHandle> | ListenerHandle;
+            };
+          };
+        };
+      }
+    ).Capacitor?.Plugins?.App;
+
+    let disposed = false;
+    let activeHandle: ListenerHandle | null = null;
+
+    if (capAppPlugin?.addListener) {
+      const maybePromise = capAppPlugin.addListener('backButton', () => {
+        handleBackAction(true);
+      });
+      Promise.resolve(maybePromise)
+        .then((handle) => {
+          if (disposed) {
+            handle?.remove?.();
+          } else {
+            activeHandle = handle;
+          }
+        })
+        .catch(() => {
+          // Ignore listener registration errors on non-native environments
+        });
+    }
+
+    return () => {
+      disposed = true;
+      window.removeEventListener('popstate', handlePopState);
+      activeHandle?.remove?.();
+    };
+  }, [showProtectionNotice]);
 
   const pushRoute = useCallback((next: RouteState) => {
     stopAllSpeech();
-    setRouteStack((prev) => {
-      const updated = [...prev, next];
-      try {
-        window.history.pushState({ depth: updated.length - 1, screen: next.screen }, '');
-      } catch {
-        // Ignore
-      }
-      return updated;
-    });
+    const nextDepth = stackRef.current.length;
+    setRouteStack((prev) => [...prev, next]);
+    try {
+      window.history.pushState({ vpDepth: nextDepth, screen: next.screen }, '');
+    } catch {
+      // Ignore
+    }
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
@@ -405,7 +462,7 @@ export default function App() {
     if (screen === 'home') {
       setRouteStack([INITIAL_ROUTE]);
       try {
-        window.history.pushState({ depth: 0, screen: 'home' }, '');
+        window.history.replaceState({ vpDepth: 0, screen: 'home', guard: true }, '');
       } catch {
         // Ignore
       }
@@ -413,7 +470,7 @@ export default function App() {
       const next: RouteState = { screen };
       setRouteStack([INITIAL_ROUTE, next]);
       try {
-        window.history.pushState({ depth: 1, screen }, '');
+        window.history.pushState({ vpDepth: 1, screen }, '');
       } catch {
         // Ignore
       }
@@ -424,59 +481,46 @@ export default function App() {
   const goBack = useCallback(() => {
     stopAllSpeech();
     if (stackRef.current.length > 1) {
+      const st = window.history.state as { vpDepth?: number } | null;
       setRouteStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+      if (st && typeof st.vpDepth === 'number' && st.vpDepth > 0) {
+        skipNextPopRef.current = true;
+        try {
+          window.history.back();
+        } catch {
+          skipNextPopRef.current = false;
+        }
+      }
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
   }, []);
 
-  const handleEmailSignIn = async (email: string, password: string) => {
+  const handleGoogleLogin = async () => {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      pendingStudentNameRef.current = '';
-      await signInWithEmailAndPassword(auth, email, password);
+      await signInWithPopup(auth, googleProvider);
       setRouteStack([INITIAL_ROUTE]);
     } catch (err) {
-      setAuthError(mapFirebaseAuthError(err));
+      const code =
+        err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      // Inside standalone/Capacitor WebView where popups are unsupported, fall back to redirect flow
+      if (
+        !isInIframe() &&
+        (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          setAuthError(mapGoogleAuthError(redirectErr));
+          return;
+        }
+      }
+      setAuthError(mapGoogleAuthError(err));
     } finally {
       setAuthLoading(false);
     }
-  };
-
-  const handleEmailSignUp = async (name: string, email: string, password: string) => {
-    setAuthLoading(true);
-    setAuthError(null);
-    try {
-      pendingStudentNameRef.current = name.trim();
-      const cred = await createUserWithEmailAndPassword(auth, email, password);
-      await updateProfile(cred.user, { displayName: name.trim() }).catch(() => {});
-      setRouteStack([INITIAL_ROUTE]);
-    } catch (err) {
-      pendingStudentNameRef.current = '';
-      setAuthError(mapFirebaseAuthError(err));
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleContinueAsGuest = () => {
-    setAuthError(null);
-    saveGuestMode(true);
-    setIsGuest(true);
-    setProfile(loadInitialGuestProfile());
-    setDoubts(loadLocalDoubts());
-    setExams(loadLocalExams());
-    setRouteStack([INITIAL_ROUTE]);
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  };
-
-  const handleSwitchToAuth = () => {
-    stopAllSpeech();
-    saveGuestMode(false);
-    setIsGuest(false);
-    setAuthError(null);
-    setRouteStack([INITIAL_ROUTE]);
-    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleCompleteProfileSetup = async (data: {
@@ -502,7 +546,6 @@ export default function App() {
         preferredLanguage: language,
         loginTime,
       });
-      pendingStudentNameRef.current = '';
       setProfile(created);
       saveStoredProfile(created);
       setNeedsProfileSetup(false);
@@ -516,7 +559,7 @@ export default function App() {
         setDoubts(remoteDoubts);
         setExams(remoteExams);
       } catch {
-        // Keep empty list if fresh account
+        // Fresh account
       } finally {
         setHistoryLoading(false);
       }
@@ -534,23 +577,20 @@ export default function App() {
   const handleLanguageChange = (code: string) => {
     setLanguage(code);
     savePreferredLanguage(code);
-    if (fbUser && !needsProfileSetup) {
+    if (fbUser && profile && !needsProfileSetup) {
       const next: UserProfile = { ...profile, preferredLanguage: code };
       setProfile(next);
       saveStoredProfile(next);
       updateUserProfile(fbUser.uid, { preferredLanguage: code }).catch(() => {});
-    } else if (activeGuestMode) {
-      const next: UserProfile = { ...profile, preferredLanguage: code };
-      setProfile(next);
-      saveStoredProfile(next);
     }
   };
 
   const getEffectiveLockedCombo = useCallback(
     (level: AcademicLevel) => {
+      if (!userKey) return null;
       const locked = loadLockedSubjectCombination(userKey, level);
       if (locked) return locked;
-      if (profile.academicLevel === level && profile.stream && profile.stream !== 'None') {
+      if (profile && profile.academicLevel === level && profile.stream && profile.stream !== 'None') {
         const legacy = loadSubjectCombination(userKey, level, profile.stream);
         if (legacy && legacy.length > 0) {
           return saveLockedSubjectCombination(userKey, level, profile.stream, legacy);
@@ -593,6 +633,7 @@ export default function App() {
   };
 
   const handleOpenMyTrack = () => {
+    if (!profile) return;
     if (profile.academicLevel === 'Class 11' || profile.academicLevel === 'Class 12') {
       const locked = getEffectiveLockedCombo(profile.academicLevel);
       if (locked) {
@@ -641,6 +682,7 @@ export default function App() {
       langCode: string,
       semester?: string | null,
     ) => {
+      if (!fbUser) return;
       setSolutionLoading(true);
       setSolutionError(null);
       setSolutionSaved(false);
@@ -704,26 +746,9 @@ export default function App() {
           return copy;
         });
 
-        if (fbUser) {
-          try {
-            const savedEntry = await saveStudyHistory({
-              userId: fbUser.uid,
-              subject,
-              academicLevel: level,
-              stream,
-              language: resolvedLanguage,
-              question,
-              onlySolution: activeSolution.onlySolution,
-              steps: activeSolution.steps,
-            });
-            setDoubts((prev) => [savedEntry, ...prev]);
-            setSolutionSaved(true);
-          } catch {
-            // Do not hide the generated solution if saving history fails
-          }
-        } else {
-          const savedEntry = saveLocalDoubt({
-            userId: LOCAL_USER_ID,
+        try {
+          const savedEntry = await saveStudyHistory({
+            userId: fbUser.uid,
             subject,
             academicLevel: level,
             stream,
@@ -734,6 +759,8 @@ export default function App() {
           });
           setDoubts((prev) => [savedEntry, ...prev]);
           setSolutionSaved(true);
+        } catch {
+          // Do not hide the generated solution if saving history fails
         }
       } catch (err) {
         setSolutionError(err instanceof Error ? err.message : 'Unable to generate solution.');
@@ -745,6 +772,7 @@ export default function App() {
   );
 
   const handleSendQuestion = (question: string) => {
+    if (!profile) return;
     const level = currentRoute.selectedTrack || profile.academicLevel || 'Class 10';
     const stream = currentRoute.selectedStream || profile.stream || 'None';
     const subject = currentRoute.selectedSubject || 'General';
@@ -789,26 +817,19 @@ export default function App() {
   };
 
   const handleSaveExamResult = async (resultData: Omit<ExamResult, 'id' | 'createdAt' | 'createdAtIso'>) => {
-    if (fbUser) {
-      const saved = await saveExamResult({
-        ...resultData,
-        userId: fbUser.uid,
-        userEmail: fbUser.email || profile.email,
-        userNickname: profile.nickname,
-      });
-      setExams((prev) => [saved, ...prev]);
-    } else {
-      const saved = saveLocalExam({ ...resultData, userId: LOCAL_USER_ID });
-      setExams((prev) => [saved, ...prev]);
-    }
+    if (!fbUser || !profile) return;
+    const saved = await saveExamResult({
+      ...resultData,
+      userId: fbUser.uid,
+      userEmail: fbUser.email || profile.email,
+      userNickname: profile.nickname,
+    });
+    setExams((prev) => [saved, ...prev]);
   };
 
   const handleDeleteDoubt = async (id: string) => {
-    if (fbUser) {
-      await deleteStudyHistoryEntry(id);
-    } else {
-      deleteLocalDoubt(id);
-    }
+    if (!fbUser) return;
+    await deleteStudyHistoryEntry(id);
     setDoubts((prev) => prev.filter((d) => d.id !== id));
   };
 
@@ -820,52 +841,29 @@ export default function App() {
     stream: StreamType;
     preferredLanguage: string;
   }) => {
-    if (fbUser) {
-      await updateUserProfile(fbUser.uid, patch);
-      const updated: UserProfile = {
-        ...profile,
-        ...patch,
-        uid: fbUser.uid,
-        email: fbUser.email || profile.email,
-      };
-      setProfile(updated);
-      setLanguage(patch.preferredLanguage);
-      saveStoredProfile(updated);
-      savePreferredLanguage(patch.preferredLanguage);
-    } else {
-      const updated: UserProfile = {
-        ...profile,
-        ...patch,
-        uid: LOCAL_USER_ID,
-      };
-      setProfile(updated);
-      setLanguage(patch.preferredLanguage);
-      saveStoredProfile(updated);
-      savePreferredLanguage(patch.preferredLanguage);
-    }
+    if (!fbUser || !profile) return;
+    await updateUserProfile(fbUser.uid, patch);
+    const updated: UserProfile = {
+      ...profile,
+      ...patch,
+      uid: fbUser.uid,
+      email: fbUser.email || profile.email,
+    };
+    setProfile(updated);
+    setLanguage(patch.preferredLanguage);
+    saveStoredProfile(updated);
+    savePreferredLanguage(patch.preferredLanguage);
   };
 
-  const handleLogoutOrReset = async () => {
+  const handleLogout = async () => {
     stopAllSpeech();
-    if (fbUser) {
-      await signOut(auth);
-      clearStoredSession();
-      saveGuestMode(false);
-      setIsGuest(false);
-      setDoubts([]);
-      setExams([]);
-      setNeedsProfileSetup(false);
-      setRouteStack([INITIAL_ROUTE]);
-    } else {
-      clearAllLocalData();
-      saveGuestMode(true);
-      const fresh = createDefaultLocalProfile(language);
-      saveStoredProfile(fresh);
-      setProfile(fresh);
-      setDoubts([]);
-      setExams([]);
-      setRouteStack([INITIAL_ROUTE]);
-    }
+    await signOut(auth);
+    clearStoredSession();
+    setProfile(null);
+    setDoubts([]);
+    setExams([]);
+    setNeedsProfileSetup(false);
+    setRouteStack([INITIAL_ROUTE]);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -883,29 +881,24 @@ export default function App() {
     );
   }
 
-  if (!isAuthenticated && !isGuest) {
+  if (!fbUser) {
     return (
       <>
         <LoginView
           language={language}
           onLanguageChange={handleLanguageChange}
-          onEmailSignIn={handleEmailSignIn}
-          onEmailSignUp={handleEmailSignUp}
-          onContinueAsGuest={handleContinueAsGuest}
+          onGoogleLogin={handleGoogleLogin}
           loading={authLoading}
           error={authError}
-          onClearError={() => setAuthError(null)}
         />
         <OfflineIndicator />
       </>
     );
   }
 
-  if (fbUser && needsProfileSetup) {
+  if (needsProfileSetup || !profile) {
     const prefillName =
-      pendingStudentNameRef.current ||
-      fbUser.displayName ||
-      (fbUser.email ? fbUser.email.split('@')[0] : '');
+      fbUser.displayName || (fbUser.email ? fbUser.email.split('@')[0] : '');
     return (
       <>
         <ProfileSetupView
@@ -1004,9 +997,7 @@ export default function App() {
                 const updated: UserProfile = { ...profile, stream: finalStream };
                 setProfile(updated);
                 saveStoredProfile(updated);
-                if (fbUser) {
-                  updateUserProfile(fbUser.uid, { stream: finalStream }).catch(() => {});
-                }
+                updateUserProfile(fbUser.uid, { stream: finalStream }).catch(() => {});
               }
               const subjectsRoute: RouteState = {
                 screen: 'subjects',
@@ -1016,7 +1007,7 @@ export default function App() {
               };
               setRouteStack([INITIAL_ROUTE, subjectsRoute]);
               try {
-                window.history.pushState({ depth: 1, screen: 'subjects' }, '');
+                window.history.pushState({ vpDepth: 1, screen: 'subjects' }, '');
               } catch {
                 // Ignore
               }
@@ -1159,8 +1150,6 @@ export default function App() {
         {currentRoute.screen === 'profile' && (
           <ProfileView
             profile={profile}
-            isGuest={activeGuestMode}
-            onSwitchToAuth={handleSwitchToAuth}
             lockedStreamForLevel={(lvl) => {
               const locked = getEffectiveLockedCombo(lvl);
               return locked ? (locked.stream as StreamType) : null;
@@ -1169,7 +1158,7 @@ export default function App() {
               clearLockedSubjectCombination(userKey, lvl);
             }}
             onUpdateProfile={handleProfileUpdate}
-            onLogout={handleLogoutOrReset}
+            onLogout={handleLogout}
           />
         )}
 

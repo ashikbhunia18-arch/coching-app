@@ -133,7 +133,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
 
-      allow create: if isSignedIn()
+      allow create: if isVerifiedEmail()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming())
@@ -142,7 +142,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isSignedIn()
+      allow update: if isVerifiedEmail()
         && isValidId(userId)
         && isValidUserProfile(incoming())
         && incoming().uid == existing().uid
@@ -166,7 +166,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(entryId) && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
 
-      allow create: if isSignedIn()
+      allow create: if isVerifiedEmail()
         && isValidId(entryId)
         && isValidStudyHistoryEntry(incoming())
         && incoming().id == entryId
@@ -183,7 +183,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(resultId) && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
 
-      allow create: if isSignedIn()
+      allow create: if isVerifiedEmail()
         && isValidId(resultId)
         && isValidExamResult(incoming())
         && incoming().id == resultId
