@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.coching_app_tawny.twa",
+        "sha256_cert_fingerprints": ["6D:3C:84:97:D7:41:CF:E7:96:6C:4D:B9:69:EE:26:DF:4A:5E:D9:63:54:60:48:5D:B8:40:B6:CA:A5:E0:9A:98"]
+      }
+    }]
