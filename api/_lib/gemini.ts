@@ -18,20 +18,32 @@ export interface VercelLikeResponse {
 
 export const MODEL = 'gemini-helium';
 export const FAST_MODEL = 'gemini-3.5-flash-lite';
-export const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+export const TTS_MODEL = 'gemini-3.8-flash-tts';
+export const TTS_FALLBACK_MODEL = 'gemini-3.8-flash-lite-tts';
+
+let cachedKey = '';
+let cachedAi: GoogleGenAI | null = null;
+let cachedAudioAi: GoogleGenAI | null = null;
+
+// In-memory TTS cache (saves quota & makes replays instant) and 429 cooldown tracker
+const ttsCache = new Map<string, { audioBase64: string; mimeType: string; speechLang: string }>();
+const ttsModelCooldownUntil = new Map<string, number>();
 
 function getAiClients(): { ai: GoogleGenAI; audioAi: GoogleGenAI } {
-  const apiKey = process.env.GEMINI_API_KEY;
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
-  const audioAi = new GoogleGenAI({
-    apiKey,
-    apiVersion: 'v1beta',
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
-  return { ai, audioAi };
+  const apiKey = process.env.GEMINI_API_KEY || '';
+  if (!cachedAi || !cachedAudioAi || cachedKey !== apiKey) {
+    cachedKey = apiKey;
+    cachedAi = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+    cachedAudioAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' }, timeout: 25000 },
+    });
+  }
+  return { ai: cachedAi, audioAi: cachedAudioAi };
 }
 
 export function parseRequestBody(body: unknown): Record<string, unknown> {
@@ -90,7 +102,10 @@ async function callGeminiWithRetry<T>(fn: () => Promise<T>, maxRetries = 1): Pro
     } catch (err) {
       lastError = err;
       const status = (err as { status?: number })?.status;
-      if (attempt < maxRetries && (status === 429 || status === 503 || !status)) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isRateLimit = status === 429 || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
+      // Never retry quota / rate-limit errors — retrying wastes quota and stalls the response.
+      if (!isRateLimit && attempt < maxRetries && (status === 503 || !status)) {
         await new Promise((r) => setTimeout(r, 300 * Math.pow(2, attempt)));
         continue;
       }
@@ -175,7 +190,7 @@ export async function handleSolve(rawBody: unknown): Promise<HandlerResult> {
         : '',
       `Return a JSON object with exactly two fields:`,
       `1. "onlySolution": ONLY the direct, concise, accurate final answer (1–3 short sentences or final value with units) strictly in ${languageLabel}. Do NOT include long derivation steps here.`,
-      `2. "steps": An array of 4 to 10 clear, spoken-friendly explanation lines in strict logical order, strictly in ${languageLabel}. Each line should be a self-contained short sentence (natural for Text-to-Speech narration without markdown symbols like **, ##, or backticks).`,
+      `2. "steps": An array of 4 to 14 complete, natural, warm spoken-friendly explanation lines in strict logical order, strictly in ${languageLabel}. Cover the entire question thoroughly without skipping details on long or complex questions. Each line should be natural for human voice narration without markdown symbols like **, ##, or backticks.`,
       `Avoid markdown formatting characters so voice reading sounds completely natural.`,
     ]
       .filter(Boolean)
@@ -216,10 +231,10 @@ export async function handleSolve(rawBody: unknown): Promise<HandlerResult> {
     const jsonStr = extractJsonText(interaction.output_text);
     const parsed = JSON.parse(jsonStr) as { onlySolution?: string; steps?: unknown[] };
 
-    const onlySolution = sanitizeString(parsed?.onlySolution, 2000);
+    const onlySolution = sanitizeString(parsed?.onlySolution, 3000);
     const rawSteps = Array.isArray(parsed?.steps) ? parsed.steps : [];
     const steps = rawSteps
-      .map((s) => sanitizeString(s, 1000))
+      .map((s) => sanitizeString(s, 3000))
       .filter((s) => s.length > 0)
       .slice(0, 40);
 
@@ -507,7 +522,7 @@ export async function handleExamGradeSaq(rawBody: unknown): Promise<HandlerResul
 export async function handleTts(rawBody: unknown): Promise<HandlerResult> {
   try {
     const body = parseRequestBody(rawBody);
-    const rawText = sanitizeString(body.text, 1200);
+    const rawText = sanitizeString(body.text, 4000);
     const requestedSpeechLang = sanitizeString(body.speechLang, 20) || 'en-US';
     const subject = sanitizeString(body.subject, 80);
 
@@ -525,54 +540,92 @@ export async function handleTts(rawBody: unknown): Promise<HandlerResult> {
       };
     }
 
-    const { audioAi } = getAiClients();
     const cleanText = rawText.replace(/[*#`_~]/g, '').trim();
-    const speechLang =
-      isBengaliSubject(subject) || /[\u0980-\u09FF]/.test(cleanText)
-        ? 'bn-IN'
-        : requestedSpeechLang;
+    const isBn = isBengaliSubject(subject) || /[\u0980-\u09FF]/.test(cleanText);
+    const speechLang = isBn ? 'bn-IN' : requestedSpeechLang;
+    const cacheKey = `${speechLang}|${cleanText}`;
 
-    const interaction = await callGeminiWithRetry(() =>
-      audioAi.interactions.create({
-        model: TTS_MODEL,
-        input: [
-          {
-            type: 'text',
-            text: cleanText,
-            annotations: [
+    const cached = ttsCache.get(cacheKey);
+    if (cached) {
+      return { status: 200, payload: cached };
+    }
+
+    const { audioAi } = getAiClients();
+    const stylePrompt = isBn
+      ? 'Sweet, soft, warm, caring young female Bengali tutor speaking very naturally and gently like a real human with a kind smiling tone, natural breathing pauses, clear pronunciation, and smooth steady pace'
+      : 'Sweet, soft, warm, caring young female tutor speaking very naturally and gently like a real human with a kind smiling tone, natural breathing pauses, clear pronunciation, and smooth steady pace';
+
+    const now = Date.now();
+    const candidateModels = [TTS_MODEL, TTS_FALLBACK_MODEL].filter((model) => {
+      const cooldown = ttsModelCooldownUntil.get(model) ?? 0;
+      return now >= cooldown;
+    });
+    const modelsToTry = candidateModels.length > 0 ? candidateModels : [TTS_MODEL];
+
+    let lastErr: unknown = null;
+    for (const model of modelsToTry) {
+      try {
+        const interaction = await audioAi.interactions.create({
+          model,
+          input: [
+            {
+              type: 'text',
+              text: cleanText,
+              annotations: [
+                {
+                  type: 'speech_metadata',
+                  style: stylePrompt,
+                },
+              ],
+            },
+          ],
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [
               {
-                type: 'speech_metadata',
-                style: 'Warm, clear, calm school teacher explaining step by step',
+                language: speechLang,
+                voice: 'Zephyr',
               },
             ],
           },
-        ],
-        response_format: { type: 'audio' },
-        generation_config: {
-          speech_config: [
-            {
-              language: speechLang,
-              voice: 'Kore',
-            },
-          ],
-        },
-        store: false,
-      }),
-    );
+          store: false,
+        });
 
-    const audio = interaction.output_audio;
-    if (!audio?.data) {
-      throw new Error('No audio data returned from TTS model.');
+        const audio = interaction.output_audio;
+        if (!audio?.data) {
+          throw new Error(`No audio data returned from ${model}.`);
+        }
+
+        const result = {
+          audioBase64: audio.data,
+          mimeType: audio.mime_type || 'audio/wav',
+          speechLang,
+        };
+
+        if (ttsCache.size >= 40) {
+          const oldestKey = ttsCache.keys().next().value;
+          if (oldestKey) ttsCache.delete(oldestKey);
+        }
+        ttsCache.set(cacheKey, result);
+
+        return { status: 200, payload: result };
+      } catch (err) {
+        lastErr = err;
+        const status = (err as { status?: number })?.status;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isRateLimit = status === 429 || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
+        if (isRateLimit) {
+          // Put rate-limited model on cooldown for 2 minutes so we fail over immediately next time.
+          ttsModelCooldownUntil.set(model, Date.now() + 2 * 60 * 1000);
+        }
+        console.warn(`TTS attempt with ${model} failed:`, msg.slice(0, 220));
+        if (msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY_INVALID') || status === 401) {
+          break;
+        }
+      }
     }
 
-    return {
-      status: 200,
-      payload: {
-        audioBase64: audio.data,
-        mimeType: audio.mime_type || 'audio/wav',
-        speechLang,
-      },
-    };
+    throw lastErr || new Error('All TTS models failed.');
   } catch (err) {
     console.error('Error in /api/tts:', err);
     return formatApiError(err);

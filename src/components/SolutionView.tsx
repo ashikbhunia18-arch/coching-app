@@ -11,12 +11,9 @@ import {
 } from 'lucide-react';
 import { getEffectiveLanguageCode, getLanguageByCode } from '../data/curriculum';
 import {
-  fetchTtsAudioUrl,
   pauseActiveSpeech,
-  playAudioUrl,
-  prefetchTtsLine,
   resumeActiveSpeech,
-  speakLineFallback,
+  speakStepsQueued,
   stopAllSpeech,
 } from '../lib/speech';
 
@@ -54,13 +51,12 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
   const [activeLineIdx, setActiveLineIdx] = useState(-1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
-  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [hasFinished, setHasFinished] = useState(false);
   const [audioNotice, setAudioNotice] = useState<string | null>(null);
 
   const runTokenRef = useRef(0);
   const fallbackTimerRef = useRef<number | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
   const currentIdxRef = useRef(0);
 
   const effectiveLangCode = solution
@@ -78,14 +74,10 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
   const stopNarration = useCallback(() => {
     runTokenRef.current += 1;
     clearTimer();
-    if (abortRef.current) {
-      abortRef.current.abort();
-      abortRef.current = null;
-    }
     stopAllSpeech();
     setIsPlaying(false);
     setIsPaused(false);
-    setIsLoadingAudio(false);
+    setIsBuffering(false);
   }, []);
 
   useEffect(() => {
@@ -101,113 +93,99 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
     setHasFinished(false);
     setAudioNotice(null);
     currentIdxRef.current = 0;
-  }, [solution?.question, solution?.onlySolution, stopNarration]);
+  }, [solution?.question, solution?.onlySolution, solution?.subject, langInfo.speechLang, stopNarration]);
 
-  const playFromLine = useCallback(
-    (startIndex: number) => {
-      if (!solution || solution.steps.length === 0) return;
-      stopNarration();
-
-      const token = runTokenRef.current;
+  const startTimedReadingFallback = useCallback(
+    (startIndex: number, token: number) => {
+      if (!solution) return;
       const steps = solution.steps;
-      setIsPlaying(true);
-      setIsPaused(false);
-      setHasFinished(false);
-      setAudioNotice(null);
+      setAudioNotice('Timed reading mode (voice unavailable on this device).');
 
-      const advance = async (idx: number) => {
+      const stepForward = (idx: number) => {
         if (runTokenRef.current !== token) return;
         if (idx >= steps.length) {
           setIsPlaying(false);
           setIsPaused(false);
-          setIsLoadingAudio(false);
           setHasFinished(true);
           setActiveLineIdx(-1);
           setVisibleCount(steps.length);
           return;
         }
-
         currentIdxRef.current = idx;
         setActiveLineIdx(idx);
         setVisibleCount((prev) => Math.max(prev, idx + 1));
-
-        const line = steps[idx];
-        const nextLine = steps[idx + 1];
-        const fallbackDelay = Math.max(2400, Math.min(6000, line.length * 65));
-
-        let moved = false;
-        const nextOnce = () => {
-          if (moved || runTokenRef.current !== token) return;
-          moved = true;
-          clearTimer();
-          fallbackTimerRef.current = window.setTimeout(() => {
-            advance(idx + 1);
-          }, 260);
-        };
-
-        // Start fetching next line in parallel so playback flows smoothly
-        if (nextLine) {
-          prefetchTtsLine(nextLine, langInfo.speechLang, solution.subject);
-        }
-
-        setIsLoadingAudio(true);
-        const controller = new AbortController();
-        abortRef.current = controller;
-
-        try {
-          const url = await fetchTtsAudioUrl(
-            line,
-            langInfo.speechLang,
-            solution.subject,
-            controller.signal,
-          );
-          if (runTokenRef.current !== token) return;
-          setIsLoadingAudio(false);
-          setAudioNotice(null);
-
-          playAudioUrl(url, nextOnce, () => {
-            if (runTokenRef.current !== token) return;
-            // Audio element failed (rare autoplay block): fallback to browser TTS or timed advance
-            const started = speakLineFallback(line, langInfo.speechLang, nextOnce, () => {
-              if (runTokenRef.current !== token) return;
-              setAudioNotice('Tap Play to enable audio playback.');
-              fallbackTimerRef.current = window.setTimeout(nextOnce, fallbackDelay);
-            });
-            if (!started) {
-              fallbackTimerRef.current = window.setTimeout(nextOnce, fallbackDelay);
-            }
-          });
-        } catch {
-          if (runTokenRef.current !== token) return;
-          setIsLoadingAudio(false);
-          // Fallback to browser SpeechSynthesis if server TTS is unreachable
-          const started = speakLineFallback(line, langInfo.speechLang, nextOnce, () => {
-            if (runTokenRef.current !== token) return;
-            setAudioNotice('Timed reading mode (audio unavailable right now).');
-            fallbackTimerRef.current = window.setTimeout(nextOnce, fallbackDelay);
-          });
-          if (!started) {
-            setAudioNotice('Timed reading mode (audio unavailable right now).');
-            fallbackTimerRef.current = window.setTimeout(nextOnce, fallbackDelay);
-          }
-        }
+        const delay = Math.max(2200, Math.min(5500, steps[idx].length * 55));
+        fallbackTimerRef.current = window.setTimeout(() => stepForward(idx + 1), delay);
       };
 
-      advance(startIndex);
+      stepForward(startIndex);
     },
-    [solution, langInfo.speechLang, stopNarration],
+    [solution],
+  );
+
+  const playFromLine = useCallback(
+    (startIndex: number) => {
+      if (!solution || solution.steps.length === 0) return;
+      clearTimer();
+      runTokenRef.current += 1;
+      const token = runTokenRef.current;
+
+      setIsPlaying(true);
+      setIsPaused(false);
+      setHasFinished(false);
+      setAudioNotice(null);
+      currentIdxRef.current = startIndex;
+      setActiveLineIdx(startIndex);
+      setVisibleCount((prev) => Math.max(prev, startIndex + 1));
+
+      // Plays the entire answer seamlessly with sweet, realistic human-like neural voice (Zephyr)
+      const started = speakStepsQueued(solution.steps, startIndex, langInfo.speechLang, solution.subject, {
+        onStepStart: (stepIdx) => {
+          if (runTokenRef.current !== token) return;
+          currentIdxRef.current = stepIdx;
+          setActiveLineIdx(stepIdx);
+          setVisibleCount((prev) => Math.max(prev, stepIdx + 1));
+        },
+        onBufferingChange: (buffering) => {
+          if (runTokenRef.current !== token) return;
+          setIsBuffering(buffering);
+        },
+        onNotice: (message) => {
+          if (runTokenRef.current !== token) return;
+          setAudioNotice(message);
+        },
+        onComplete: () => {
+          if (runTokenRef.current !== token) return;
+          setIsPlaying(false);
+          setIsPaused(false);
+          setIsBuffering(false);
+          setHasFinished(true);
+          setActiveLineIdx(-1);
+          setVisibleCount(solution.steps.length);
+        },
+        onError: () => {
+          if (runTokenRef.current !== token) return;
+          setIsBuffering(false);
+          startTimedReadingFallback(currentIdxRef.current, token);
+        },
+      });
+
+      if (!started) {
+        startTimedReadingFallback(startIndex, token);
+      }
+    },
+    [solution, langInfo.speechLang, startTimedReadingFallback],
   );
 
   const handlePause = () => {
     clearTimer();
-    if (abortRef.current) {
-      abortRef.current.abort();
-      abortRef.current = null;
+    const paused = pauseActiveSpeech();
+    if (!paused) {
+      stopAllSpeech();
     }
-    pauseActiveSpeech();
-    setIsLoadingAudio(false);
     setIsPaused(true);
     setIsPlaying(false);
+    setIsBuffering(false);
   };
 
   const handlePlayOrResume = () => {
@@ -410,7 +388,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
             </section>
           )}
 
-          {/* Part 2: Step-by-Step Voice Explanation */}
+          {/* Part 2: Step-by-Step Instant Voice Explanation */}
           {activeTab === 'steps' && (
             <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-100">
@@ -419,8 +397,8 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                     Step-by-Step Voice Explanation ({langInfo.nativeLabel})
                   </p>
                   <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                    {isLoadingAudio
-                      ? `Loading voice for line ${Math.min(Math.max(1, visibleCount), solution.steps.length)}...`
+                    {isBuffering
+                      ? 'Preparing realistic voice...'
                       : hasFinished
                         ? `Completed · ${solution.steps.length} lines`
                         : `Line ${Math.min(Math.max(1, visibleCount), solution.steps.length)} of ${solution.steps.length}`}
@@ -435,7 +413,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                       onClick={handlePause}
                       className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      {isLoadingAudio ? (
+                      {isBuffering ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
                         <Pause className="w-4 h-4" />
