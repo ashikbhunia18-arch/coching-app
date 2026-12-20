@@ -21,9 +21,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
   return (
     <div className="min-h-screen bg-[#F7F8FA] flex flex-col">
       <header className="w-full max-w-6xl mx-auto px-6 py-5 flex items-center justify-between gap-4">
-        <span className="font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-          VidyaPath
-        </span>
+        <div className="inline-flex items-center gap-2.5 shrink-0">
+          <img
+            src="/app-logo.png"
+            alt="VidyaPath logo"
+            className="w-9 h-9 object-contain shrink-0"
+          />
+          <span className="font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap">
+            VidyaPath
+          </span>
+        </div>
         <div className="flex items-center gap-2 shrink-0">
           <Globe className="w-4 h-4 text-slate-500" aria-hidden="true" />
           <label htmlFor="login-lang" className="sr-only">
@@ -186,6 +193,16 @@ export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
     <div className="min-h-screen bg-[#F7F8FA] flex items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-xl bg-white border border-slate-200 rounded-2xl p-6 sm:p-8">
         <div className="mb-6">
+          <div className="flex items-center gap-2.5 mb-4">
+            <img
+              src="/app-logo.png"
+              alt="VidyaPath logo"
+              className="w-10 h-10 object-contain shrink-0"
+            />
+            <span className="font-display text-lg font-bold tracking-tight text-slate-900">
+              VidyaPath
+            </span>
+          </div>
           <p className="text-sm font-medium text-[#1D4ED8]">One-time setup</p>
           <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-slate-900">
             Complete your student profile

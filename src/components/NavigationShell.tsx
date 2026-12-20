@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowLeft, Globe, History, Home, ShieldCheck, User } from 'lucide-react';
 import { LANGUAGES } from '../data/curriculum';
 import { AppScreen } from '../types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface NavigationShellProps {
   activeScreen: AppScreen;
@@ -66,9 +67,14 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('home')}
-            className="font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 rounded"
+            className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 rounded-lg"
           >
-            VidyaPath
+            <img
+              src="/app-logo.png"
+              alt=""
+              className="w-8 h-8 object-contain shrink-0"
+            />
+            <span>VidyaPath</span>
           </button>
 
           <nav className="flex items-center gap-7" aria-label="Primary">
@@ -88,23 +94,26 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
             ))}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <Globe className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
-            <label htmlFor="desktop-lang" className="sr-only">
-              Select language
-            </label>
-            <select
-              id="desktop-lang"
-              value={language}
-              onChange={(e) => onLanguageChange(e.target.value)}
-              className="text-sm font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 max-w-[168px] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8] cursor-pointer"
-            >
-              {LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.nativeLabel} — {l.label}
-                </option>
-              ))}
-            </select>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <PWAInstallButton />
+            <div className="flex items-center gap-2 shrink-0">
+              <Globe className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
+              <label htmlFor="desktop-lang" className="sr-only">
+                Select language
+              </label>
+              <select
+                id="desktop-lang"
+                value={language}
+                onChange={(e) => onLanguageChange(e.target.value)}
+                className="text-sm font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 max-w-[168px] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8] cursor-pointer"
+              >
+                {LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.nativeLabel} — {l.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
       </header>
@@ -122,6 +131,13 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
               <ArrowLeft className="w-5 h-5" />
             </button>
           ) : null}
+          {!canGoBack && (
+            <img
+              src="/app-logo.png"
+              alt=""
+              className="w-7 h-7 object-contain shrink-0 ml-0.5"
+            />
+          )}
           <span
             className={`font-display font-bold tracking-tight text-slate-900 truncate ${
               canGoBack ? 'text-base' : 'text-lg pl-1'
@@ -132,6 +148,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <PWAInstallButton compact />
           <label htmlFor="mobile-lang" className="sr-only">
             Select language
           </label>
@@ -139,7 +156,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
             id="mobile-lang"
             value={language}
             onChange={(e) => onLanguageChange(e.target.value)}
-            className="text-xs font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 max-w-[116px] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
+            className="text-xs font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 max-w-[104px] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
           >
             {LANGUAGES.map((l) => (
               <option key={l.code} value={l.code}>

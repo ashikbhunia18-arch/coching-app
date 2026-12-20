@@ -12,6 +12,7 @@ import {
   SubjectListView,
 } from './components/HomeAndCurriculum';
 import { NavigationShell } from './components/NavigationShell';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProfileView } from './components/ProfileView';
 import { SolutionView } from './components/SolutionView';
 import { SubjectChatView } from './components/SubjectChatView';
@@ -966,6 +967,8 @@ export default function App() {
 
         {currentRoute.screen === 'admin' && isAdmin && <AdminPanelView />}
       </NavigationShell>
+
+      <OfflineIndicator />
 
       {protectionToast && (
         <div

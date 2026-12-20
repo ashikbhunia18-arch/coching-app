@@ -43,6 +43,18 @@ async function startServer() {
     res.status(result.status).json(result.payload);
   });
 
+  const publicDir = isProduction ? path.resolve(__dirname) : path.resolve(__dirname, 'public');
+  app.get('/manifest.json', (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.sendFile(path.join(publicDir, 'manifest.json'));
+  });
+  app.get('/sw.js', (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Service-Worker-Allowed', '/');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.sendFile(path.join(publicDir, 'sw.js'));
+  });
+
   if (isProduction) {
     const distPath = path.resolve(__dirname);
     app.use(express.static(distPath));

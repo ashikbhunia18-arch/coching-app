@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="108" fill="#1D4ED8"/>
+  <rect x="44" y="44" width="424" height="424" rx="84" fill="#1E40AF" opacity="0.28"/>
+  <!-- Stylized open book & spark / path emblem for VidyaPath -->
+  <path d="M256 164c-34-26-80-36-126-34-11 0-18 8-18 18v182c0 10 8 18 18 18 42-2 86 6 126 32 40-26 84-34 126-32 10 0 18-8 18-18V148c0-10-7-18-18-18-46-2-92 8-126 34z" fill="none" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="256" y1="166" x2="256" y2="378" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round"/>
+  <path d="M160 218h54M160 264h54M298 218h54M298 264h54" stroke="#DBEAFE" stroke-width="18" stroke-linecap="round"/>
+  <!-- Subtle upward learning spark dot -->
+  <circle cx="256" cy="112" r="18" fill="#FDE047"/>
+</svg>
