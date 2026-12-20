@@ -97,9 +97,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
               </button>
 
               {error && (
-                <p role="alert" className="mt-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
-                  {error}
-                </p>
+                <div role="alert" className="mt-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5 space-y-2">
+                  <p>{error}</p>
+                  {error.includes('coching-app-tawny.vercel.app') && (
+                    <a
+                      href="https://coching-app-tawny.vercel.app"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center w-full min-h-[40px] px-4 py-2 rounded-lg bg-[#1D4ED8] text-white text-xs font-semibold hover:bg-[#1E40AF] transition-colors"
+                    >
+                      Open VidyaPath in Chrome
+                    </a>
+                  )}
+                </div>
               )}
 
               <p className="mt-4 text-xs text-slate-500">

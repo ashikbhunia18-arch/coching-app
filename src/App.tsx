@@ -497,6 +497,12 @@ export default function App() {
   }, []);
 
   const handleGoogleLogin = async () => {
+    if (isCapacitorWebView()) {
+      setAuthError(
+        'Google Sign-In cannot open inside an Android WebView APK (Chrome shows "The requested action is invalid."). Open VidyaPath in Chrome or install the TWA app from https://coching-app-tawny.vercel.app to sign in with Google.',
+      );
+      return;
+    }
     setAuthLoading(true);
     setAuthError(null);
     try {
