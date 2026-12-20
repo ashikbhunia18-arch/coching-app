@@ -7,6 +7,10 @@ import {
   isBengaliSubject,
 } from '../data/curriculum';
 import {
+  getLocalizedSubjectName,
+  getSubjectUiStrings,
+} from '../data/subjectUiText';
+import {
   getDefaultSemesterForLevel,
   getSemestersForLevel,
   getSubjectSyllabus,
@@ -45,7 +49,8 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
   const effectiveLangCode = getEffectiveLanguageCode(subject, language);
   const langInfo = getLanguageByCode(effectiveLangCode);
   const bengaliLocked = isBengaliSubject(subject);
-  const useBengaliPrompt = bengaliLocked || effectiveLangCode === 'bn';
+  const ui = getSubjectUiStrings(effectiveLangCode);
+  const displaySubject = getLocalizedSubjectName(subject, effectiveLangCode);
   const samples = getSubjectSamplePrompts(subject, level);
 
   const semesters = getSemestersForLevel(level);
@@ -97,7 +102,7 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
   };
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div dir={langInfo.dir || 'ltr'} className="max-w-3xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
@@ -105,7 +110,7 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
           className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-sm font-medium hover:bg-slate-50 transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
+          <span>{ui.back}</span>
         </button>
 
         <button
@@ -114,7 +119,7 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
           className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
         >
           <FileCheck2 className="w-4 h-4" />
-          <span>Take Exam</span>
+          <span>{ui.takeExam}</span>
         </button>
       </div>
 
@@ -128,6 +133,7 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
           {semesters.map((sem) => {
             const isSelected = activeSemester === sem;
             const isMcq = sem === 'Semester 1' || sem === 'Semester 3';
+            const semNum = sem.replace(/\D+/g, '');
             return (
               <button
                 key={sem}
@@ -141,7 +147,7 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {sem} · {isMcq ? 'MCQ' : 'Descriptive'}
+                {ui.semesterWord} {semNum} · {isMcq ? ui.mcqLabel : ui.descriptiveLabel}
               </button>
             );
           })}
@@ -152,16 +158,16 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
         <p className="text-sm font-medium text-[#1D4ED8]">
           {contextLabel} · {langInfo.nativeLabel} ({langInfo.label})
         </p>
-        <h1 className="mt-1 font-display text-3xl font-bold text-slate-900">{subject}</h1>
+        <h1 className="mt-1 font-display text-3xl font-bold text-slate-900">{displaySubject}</h1>
         <p className="mt-2 text-sm text-slate-600 leading-relaxed">
           {bengaliLocked
-            ? 'যেকোনো প্রশ্ন লিখুন বা নিচের সিলেবাসের অধ্যায় বেছে নিন। উত্তর ও ভয়েস সবসময় বাংলাতেই পাবেন।'
-            : `Type any question or pick a chapter from the syllabus below. Answers and voice narration play in ${langInfo.label}.`}
+            ? ui.subtitleBengaliLocked
+            : ui.subtitle(langInfo.nativeLabel)}
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <label htmlFor="doubt-input" className="block text-sm font-medium text-slate-800">
-            {bengaliLocked ? 'আপনার প্রশ্ন' : 'Your question'}
+            {ui.yourQuestion}
           </label>
           <textarea
             id="doubt-input"
@@ -172,8 +178,8 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
             onChange={(e) => setQuestion(e.target.value)}
             placeholder={
               bengaliLocked
-                ? 'বাংলা সিলেবাসের যেকোনো গল্প, কবিতা, নাটক বা ব্যাকরণ নিয়ে প্রশ্ন লিখুন...'
-                : `Ask anything about ${subject} in ${langInfo.label} or English...`
+                ? ui.placeholderBengaliLocked
+                : ui.placeholder(displaySubject, langInfo.nativeLabel)
             }
             className="w-full p-4 rounded-xl border border-slate-300 bg-slate-50/60 text-slate-900 text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8] focus:bg-white resize-none"
           />
@@ -183,8 +189,8 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
               <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
               <span>
                 {bengaliLocked
-                  ? 'বাংলা বিষয়ের উত্তর ও ভয়েস সবসময় বাংলাতেই হবে।'
-                  : `Voice explanation plays automatically in ${langInfo.label}`}
+                  ? ui.voiceHintBengaliLocked
+                  : ui.voiceHint(langInfo.nativeLabel)}
               </span>
             </span>
 
@@ -194,7 +200,7 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
               className="min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#1E40AF] active:scale-[0.99] transition-all disabled:opacity-45 cursor-pointer"
             >
               <Send className="w-4 h-4" />
-              <span>{bengaliLocked ? 'পাঠান' : 'Send'}</span>
+              <span>{ui.send}</span>
             </button>
           </div>
         </form>
@@ -202,7 +208,7 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
         {/* Sample Prompts when no prescribed syllabus card is shown */}
         {!syllabus && (
           <div className="mt-7 pt-6 border-t border-slate-100">
-            <p className="text-xs font-medium text-slate-500 mb-3">Try a sample question</p>
+            <p className="text-xs font-medium text-slate-500 mb-3">{ui.trySample}</p>
             <div className="flex flex-col gap-2">
               {samples.map((sample) => (
                 <button
@@ -240,8 +246,8 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
                   type="text"
                   value={chapterFilter}
                   onChange={(e) => setChapterFilter(e.target.value)}
-                  placeholder={useBengaliPrompt ? 'অধ্যায় খুঁজুন...' : 'Filter chapters...'}
-                  aria-label="Filter chapters"
+                  placeholder={ui.filterChapters}
+                  aria-label={ui.filterChapters}
                   className="w-full min-h-[40px] pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8] focus:bg-white"
                 />
               </div>
@@ -249,9 +255,7 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
           </div>
 
           {filteredSections.length === 0 ? (
-            <p className="text-sm text-slate-500 py-2">
-              {useBengaliPrompt ? 'কোনো অধ্যায় পাওয়া যায়নি।' : 'No matching chapters found.'}
-            </p>
+            <p className="text-sm text-slate-500 py-2">{ui.noChapters}</p>
           ) : (
             <div className="space-y-5">
               {filteredSections.map((section) => (
@@ -271,11 +275,7 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
                         key={item}
                         type="button"
                         onClick={() => {
-                          setQuestion(
-                            useBengaliPrompt
-                              ? `‘${item}’ — এই অধ্যায়/পাঠের মূল ধারণা ও গুরুত্বপূর্ণ প্রশ্নোত্তর সহজ বাংলায় বুঝিয়ে দাও।`
-                              : `Explain "${item}" — key concepts, important points, and likely exam questions.`,
-                          );
+                          setQuestion(ui.chapterPrompt(item));
                           document.getElementById('doubt-input')?.focus();
                         }}
                         className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-[#EFF6FF] hover:border-[#1D4ED8]/40 text-left text-sm text-slate-800 transition-colors cursor-pointer"
@@ -294,7 +294,7 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
       {subjectHistory.length > 0 && (
         <section className="bg-white border border-slate-200 rounded-2xl p-6">
           <h2 className="font-display text-lg font-bold text-slate-900 mb-4">
-            Recent {subject} doubts
+            {ui.recentDoubts(displaySubject)}
           </h2>
           <div className="divide-y divide-slate-100">
             {subjectHistory.map((entry) => (

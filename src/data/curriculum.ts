@@ -182,7 +182,7 @@ export function getSubjectsFor(level: AcademicLevel, stream: StreamType): Subjec
       { id: 'ar-philosophy', name: 'Philosophy', subtitle: 'দর্শন — Logic, ethics & Indian philosophy', category: 'Elective' },
       { id: 'ar-education', name: 'Education', subtitle: 'শিক্ষাবিজ্ঞান — Pedagogy & learning psychology', category: 'Elective' },
       { id: 'ar-sociology', name: 'Sociology', subtitle: 'সমাজবিদ্যা — Social structures & culture', category: 'Elective' },
-      { id: 'ar-sanskrit', name: 'Sanskrit', subtitle: 'সংস্কৃত — Classical prose, verses & grammar', category: 'Elective' },
+      { id: 'ar-sanskrit', name: 'Sanskrit', subtitle: 'সংস্কৃত — Classical prose, verses & grammar (WBCHSE)', category: 'Elective' },
       { id: 'ar-economics', name: 'Economics', subtitle: 'অর্থনীতি — Development, markets & public policy', category: 'Elective' },
       { id: 'ar-psychology', name: 'Psychology', subtitle: 'মনোবিজ্ঞান — Behavior, personality & development', category: 'Elective' },
     ];
@@ -215,6 +215,7 @@ export function getSubjectsFor(level: AcademicLevel, stream: StreamType): Subjec
     return [
       { id: 'bengali', name: 'বাংলা (Bengali)', subtitle: 'সাহিত্যমেলা ও মাকু (WBBSE প্রথম ভাষা)', category: '1st Language' },
       { id: 'english', name: 'English', subtitle: 'Blossoms — Literature, grammar & writing', category: '2nd Language' },
+      { id: 'sanskrit', name: 'Sanskrit', subtitle: 'সংস্কৃত — Classical prose, poetry & grammar (WBBSE তৃতীয় ভাষা)', category: '3rd Language' },
       { id: 'math', name: 'Mathematics', subtitle: 'গণিত প্রভা — Ratio, algebra & triangles', category: 'Core' },
       { id: 'science', name: 'Science', subtitle: 'পরিবেশ ও বিজ্ঞান — Heat, light, atoms, food & health', category: 'Science' },
       { id: 'history', name: 'History', subtitle: 'অতীত ও ঐতিহ্য — Medieval India & culture', category: 'Social Science' },
@@ -226,6 +227,7 @@ export function getSubjectsFor(level: AcademicLevel, stream: StreamType): Subjec
     return [
       { id: 'bengali', name: 'বাংলা (Bengali)', subtitle: 'সাহিত্যমেলা ও পথের পাঁচালী (WBBSE প্রথম ভাষা)', category: '1st Language' },
       { id: 'english', name: 'English', subtitle: 'Blossoms — Literature, grammar & composition', category: '2nd Language' },
+      { id: 'sanskrit', name: 'Sanskrit', subtitle: 'সংস্কৃত — Classical prose, poetry & grammar (WBBSE তৃতীয় ভাষা)', category: '3rd Language' },
       { id: 'math', name: 'Mathematics', subtitle: 'গণিত প্রভা — Equations, geometry & graphs', category: 'Core' },
       { id: 'science', name: 'Science', subtitle: 'পরিবেশ ও বিজ্ঞান — Force, pressure, cells & chemistry', category: 'Science' },
       { id: 'history', name: 'History', subtitle: 'অতীত ও ঐতিহ্য — Colonial period & freedom struggle', category: 'Social Science' },

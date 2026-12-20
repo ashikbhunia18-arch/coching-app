@@ -124,11 +124,13 @@ export function saveLockedSubjectCombination(
   level: string,
   stream: string,
   subjectNames: string[],
+  allowOverwrite = false,
 ): LockedSubjectCombination | null {
   try {
-    // One-time lock: do not overwrite if already locked for this user and class level
-    const existing = loadLockedSubjectCombination(uid, level);
-    if (existing) return existing;
+    if (!allowOverwrite) {
+      const existing = loadLockedSubjectCombination(uid, level);
+      if (existing) return existing;
+    }
     const record: LockedSubjectCombination = {
       stream,
       subjects: subjectNames,
@@ -139,6 +141,14 @@ export function saveLockedSubjectCombination(
     return record;
   } catch {
     return null;
+  }
+}
+
+export function clearLockedSubjectCombination(uid: string, level: string): void {
+  try {
+    localStorage.removeItem(lockedComboKey(uid, level));
+  } catch {
+    // Ignore storage errors
   }
 }
 

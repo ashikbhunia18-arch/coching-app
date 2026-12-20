@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, Check, FileCheck2, Lock } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Check, FileCheck2, Lock, Unlock } from 'lucide-react';
 import {
   getDefaultCombinationForStream,
   getSubjectsFor,
@@ -380,7 +380,7 @@ export const SubjectCombinationView: React.FC<SubjectCombinationViewProps> = ({
           Choose your subject combination
         </h1>
         <p className="mt-2 text-sm text-slate-600 max-w-2xl">
-          Tick only the subjects you are studying. Your subject combination can only be selected once and cannot be changed after saving.
+          Tick only the subjects you are studying. Your combination is saved and locked for quick access — and you can unlock and change it anytime.
         </p>
       </div>
 
@@ -489,6 +489,7 @@ interface SubjectListViewProps {
   isCombinationLocked?: boolean;
   onBack: () => void;
   onSemesterChange?: (semester: string) => void;
+  onChangeCombination?: () => void;
   onSelectSubject: (subjectName: string) => void;
   onTakeExam: (subjectName: string) => void;
 }
@@ -501,9 +502,11 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
   isCombinationLocked,
   onBack,
   onSemesterChange,
+  onChangeCombination,
   onSelectSubject,
   onTakeExam,
 }) => {
+  const [confirmingUnlock, setConfirmingUnlock] = useState(false);
   const fullPool = getSubjectsFor(level, stream);
   const subjects =
     selectedSubjectNames && selectedSubjectNames.length > 0
@@ -531,13 +534,59 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
           <span>Back</span>
         </button>
 
-        {isHigherSecondary && isCombinationLocked && (
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
-            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Combination locked</span>
-          </span>
+        {isHigherSecondary && (isCombinationLocked || onChangeCombination) && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {isCombinationLocked && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Combination locked</span>
+              </span>
+            )}
+            {onChangeCombination && !confirmingUnlock && (
+              <button
+                type="button"
+                onClick={() => setConfirmingUnlock(true)}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:text-[#1D4ED8] hover:border-[#1D4ED8]/40 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Change combination</span>
+              </button>
+            )}
+          </div>
         )}
       </div>
+
+      {confirmingUnlock && onChangeCombination && (
+        <div
+          role="region"
+          aria-label="Confirm unlock combination"
+          className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <p className="text-sm text-amber-900">
+            Unlock your {level} combination to change your stream or selected subjects?
+          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setConfirmingUnlock(false)}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-white border border-amber-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmingUnlock(false);
+                onChangeCombination();
+              }}
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#1D4ED8] text-white text-xs font-semibold hover:bg-[#1E40AF] cursor-pointer"
+            >
+              <Unlock className="w-3.5 h-3.5" />
+              <span>Unlock &amp; change</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>

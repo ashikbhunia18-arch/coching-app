@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Loader2, LogOut } from 'lucide-react';
+import { CheckCircle2, Loader2, LogOut, Unlock } from 'lucide-react';
 import { ACADEMIC_LEVELS, LANGUAGES, STREAMS } from '../data/curriculum';
 import { AcademicLevel, StreamType, UserProfile } from '../types';
 
 interface ProfileViewProps {
   profile: UserProfile;
   lockedStreamForLevel?: (level: AcademicLevel) => StreamType | null;
+  onUnlockStream?: (level: AcademicLevel) => void;
   onUpdateProfile: (patch: {
     nickname: string;
     age: number;
@@ -20,6 +21,7 @@ interface ProfileViewProps {
 export const ProfileView: React.FC<ProfileViewProps> = ({
   profile,
   lockedStreamForLevel,
+  onUnlockStream,
   onUpdateProfile,
   onLogout,
 }) => {
@@ -34,9 +36,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unlockedLevels, setUnlockedLevels] = useState<Record<string, boolean>>({});
 
   const needsStream = academicLevel === 'Class 11' || academicLevel === 'Class 12';
-  const lockedStream = needsStream && lockedStreamForLevel ? lockedStreamForLevel(academicLevel) : null;
+  const rawLockedStream = needsStream && lockedStreamForLevel ? lockedStreamForLevel(academicLevel) : null;
+  const lockedStream = unlockedLevels[academicLevel] ? null : rawLockedStream;
   const effectiveStream: StreamType = lockedStream || (needsStream ? stream : 'None');
 
   const handleSave = async (e: React.FormEvent) => {
@@ -208,9 +212,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 ))}
               </select>
               {lockedStream && (
-                <p className="mt-1.5 text-xs text-slate-500">
-                  Locked after your one-time subject combination selection for {academicLevel}.
-                </p>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-slate-500">
+                    Locked with your saved {academicLevel} subject combination.
+                  </p>
+                  {onUnlockStream && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUnlockStream(academicLevel);
+                        setUnlockedLevels((prev) => ({ ...prev, [academicLevel]: true }));
+                        setStream(lockedStream);
+                        setSaved(false);
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D4ED8] hover:text-[#1E40AF] underline underline-offset-4 cursor-pointer"
+                    >
+                      <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Change stream &amp; subjects</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}

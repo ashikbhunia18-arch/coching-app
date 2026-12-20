@@ -34,6 +34,7 @@ import {
 } from './lib/firestoreService';
 import { stopAllSpeech } from './lib/speech';
 import {
+  clearLockedSubjectCombination,
   clearStoredSession,
   loadLockedSubjectCombination,
   loadPreferredLanguage,
@@ -784,6 +785,7 @@ export default function App() {
                 activeLevel,
                 activeStream,
                 selectedNames,
+                true,
               );
               const finalStream = (saved?.stream || activeStream) as StreamType;
               if (!saved) {
@@ -832,6 +834,18 @@ export default function App() {
               isCombinationLocked={Boolean(lockedCombo)}
               onBack={goBack}
               onSemesterChange={handleSemesterChange}
+              onChangeCombination={() => {
+                if (fbUser) {
+                  clearLockedSubjectCombination(fbUser.uid, activeLevel);
+                }
+                pushRoute({
+                  screen: 'stream_select',
+                  selectedTrack: activeLevel,
+                  selectedStream: null,
+                  selectedSemester: activeSemester,
+                  selectedSubject: null,
+                });
+              }}
               onSelectSubject={(subjectName) =>
                 pushRoute({
                   screen: 'chat',
@@ -939,6 +953,11 @@ export default function App() {
             lockedStreamForLevel={(lvl) => {
               const locked = getEffectiveLockedCombo(lvl);
               return locked ? (locked.stream as StreamType) : null;
+            }}
+            onUnlockStream={(lvl) => {
+              if (fbUser) {
+                clearLockedSubjectCombination(fbUser.uid, lvl);
+              }
             }}
             onUpdateProfile={handleProfileUpdate}
             onLogout={handleLogout}
