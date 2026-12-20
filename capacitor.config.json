@@ -1,5 +1,9 @@
 {
   "appId": "com.vidyapath.app",
   "appName": "VidyaPath",
-  "webDir": "dist"
+  "webDir": "dist",
+  "server": {
+    "url": "https://vercel.app",
+    "cleartext": true
+  }
 }
