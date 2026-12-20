@@ -8,6 +8,8 @@
 // - Highlights each step smoothly in sync with audio progress via timeupdate.
 // - Gracefully falls back to window.speechSynthesis only if the server voice is unavailable.
 
+import { apiUrl } from './api';
+
 export interface SpeechQueueCallbacks {
   onStepStart: (stepIndex: number) => void;
   onBufferingChange?: (buffering: boolean) => void;
@@ -291,7 +293,7 @@ export async function fetchTtsAudioUrl(
 
   const requestPromise = (async () => {
     try {
-      const res = await fetch('/api/tts', {
+      const res = await fetch(apiUrl('/api/tts'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: cleanText, speechLang, subject }),

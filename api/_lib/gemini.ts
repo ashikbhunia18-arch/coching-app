@@ -8,12 +8,59 @@ export interface HandlerResult {
 export interface VercelLikeRequest {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
 }
 
 export interface VercelLikeResponse {
   status: (code: number) => VercelLikeResponse;
   json: (data: unknown) => void;
   setHeader?: (name: string, value: string) => void;
+  end?: () => void;
+}
+
+const STATIC_ALLOWED_ORIGINS = new Set([
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+  'ionic://localhost',
+  'https://coching-app-tawny.vercel.app',
+]);
+
+function isAllowedCorsOrigin(origin: string): boolean {
+  if (!origin) return false;
+  if (STATIC_ALLOWED_ORIGINS.has(origin)) return true;
+  if (process.env.APP_URL && origin === process.env.APP_URL.replace(/\/+$/, '')) return true;
+  if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) return true;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
+  return false;
+}
+
+/**
+ * Sets CORS headers for web and Capacitor APK clients.
+ * Returns true if the request was an OPTIONS preflight and has been completed.
+ */
+export function applyCors(req: VercelLikeRequest, res: VercelLikeResponse): boolean {
+  const rawOrigin = req.headers?.origin;
+  const origin = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin || '';
+
+  if (origin && isAllowedCorsOrigin(origin)) {
+    res.setHeader?.('Access-Control-Allow-Origin', origin);
+    res.setHeader?.('Vary', 'Origin');
+  }
+  res.setHeader?.('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader?.('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader?.('Access-Control-Max-Age', '86400');
+
+  if (req.method === 'OPTIONS') {
+    const resp = res.status(204);
+    if (resp.end) {
+      resp.end();
+    } else {
+      resp.json({});
+    }
+    return true;
+  }
+  return false;
 }
 
 export const MODEL = 'gemini-helium';

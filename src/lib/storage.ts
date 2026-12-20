@@ -4,6 +4,7 @@ const KEYS = {
   profile: 'vidyapath_profile_v1',
   session: 'vidyapath_session_v1',
   language: 'vidyapath_language_v1',
+  guestMode: 'vidyapath_guest_mode_v1',
 };
 
 export interface StoredSession {
@@ -72,6 +73,26 @@ export function loadPreferredLanguage(): string {
     return localStorage.getItem(KEYS.language) || 'en';
   } catch {
     return 'en';
+  }
+}
+
+export function saveGuestMode(enabled: boolean): void {
+  try {
+    if (enabled) {
+      localStorage.setItem(KEYS.guestMode, 'true');
+    } else {
+      localStorage.removeItem(KEYS.guestMode);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadGuestMode(): boolean {
+  try {
+    return localStorage.getItem(KEYS.guestMode) === 'true';
+  } catch {
+    return false;
   }
 }
 

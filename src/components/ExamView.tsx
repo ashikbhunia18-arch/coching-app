@@ -13,6 +13,7 @@ import {
   getSubjectSyllabus,
   serializeSyllabusContext,
 } from '../data/syllabus';
+import { apiUrl } from '../lib/api';
 import {
   AcademicLevel,
   ExamItemReview,
@@ -94,7 +95,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
     setSaqAnswers({});
 
     try {
-      const response = await fetch('/api/exam/generate', {
+      const response = await fetch(apiUrl('/api/exam/generate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -174,7 +175,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
       let saqGrades: Array<{ id: string; score: number; feedback: string }> = [];
       if (answeredSaqs.length > 0) {
         try {
-          const gradeRes = await fetch('/api/exam/grade-saq', {
+          const gradeRes = await fetch(apiUrl('/api/exam/grade-saq'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

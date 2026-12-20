@@ -3,6 +3,7 @@ import express, { Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  applyCors,
   handleExamGenerate,
   handleExamGradeSaq,
   handleSolve,
@@ -18,6 +19,11 @@ const isProduction = process.env.NODE_ENV === 'production';
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+
+  app.use('/api', (req: Request, res: Response, next) => {
+    if (applyCors(req, res)) return;
+    next();
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
