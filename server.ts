@@ -60,6 +60,10 @@ async function startServer() {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.sendFile(path.join(publicDir, 'sw.js'));
   });
+  app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.sendFile(path.join(publicDir, '.well-known', 'assetlinks.json'));
+  });
 
   if (isProduction) {
     const distPath = path.resolve(__dirname);

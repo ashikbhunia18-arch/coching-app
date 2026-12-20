@@ -19,11 +19,18 @@
       "headers": [
         { "key": "Content-Type", "value": "application/manifest+json; charset=utf-8" }
       ]
+    },
+    {
+      "source": "/.well-known/assetlinks.json",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
     }
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|sw\\.js|manifest\\.json|app-logo\\.png|icon\\.svg|apple-touch-icon\\.png|pwa-).*)",
+      "source": "/((?!api/|\\.well-known/|sw\\.js|manifest\\.json|assetlinks\\.json|app-logo\\.png|icon\\.svg|apple-touch-icon\\.png|pwa-).*)",
       "destination": "/index.html"
     }
   ]
