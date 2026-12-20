@@ -98,11 +98,27 @@ function isBengaliText(text: string): boolean {
   return /[\u0980-\u09FF]/.test(text);
 }
 
+function detectFallbackLangFromText(text: string, fallbackLang: string): string {
+  if (/[\u0980-\u09FF]/.test(text)) return 'bn-IN';
+  if (/[\u0900-\u097F]/.test(text)) return fallbackLang.toLowerCase().startsWith('mr') ? 'mr-IN' : 'hi-IN';
+  if (/[\u0B80-\u0BFF]/.test(text)) return 'ta-IN';
+  if (/[\u0C00-\u0C7F]/.test(text)) return 'te-IN';
+  if (/[\u0600-\u06FF]/.test(text)) {
+    if (fallbackLang.toLowerCase().startsWith('ur') || /[\u0679\u0688\u0691\u06BA\u06D2]/.test(text)) return 'ur-PK';
+    return 'ar-SA';
+  }
+  if (/[\u0400-\u04FF]/.test(text)) return 'ru-RU';
+  if (/[\u3040-\u30FF]/.test(text)) return 'ja-JP';
+  if (/[\uAC00-\uD7AF]/.test(text)) return 'ko-KR';
+  if (/[\u4E00-\u9FFF]/.test(text)) return 'zh-CN';
+  return fallbackLang || 'en-US';
+}
+
 function pickFallbackVoice(speechLang: string, sampleText: string): SpeechSynthesisVoice | null {
   const voices = refreshVoices();
   if (voices.length === 0) return null;
 
-  const target = (speechLang || 'en-US').toLowerCase();
+  const target = detectFallbackLangFromText(sampleText, speechLang).toLowerCase();
   const baseLang = target.split('-')[0];
   const needsBengali = baseLang === 'bn' || isBengaliText(sampleText);
   const lower = (v: SpeechSynthesisVoice) => v.name.toLowerCase();
@@ -444,7 +460,7 @@ function speakSegmentsNativeFallback(
     reportStep(item.stepIndex);
     const voice = pickFallbackVoice(speechLang, item.text);
     const utterance = new SpeechSynthesisUtterance(item.text);
-    utterance.lang = voice?.lang || (isBengaliText(item.text) ? 'bn-IN' : speechLang || 'en-US');
+    utterance.lang = voice?.lang || detectFallbackLangFromText(item.text, speechLang);
     if (voice) utterance.voice = voice;
     utterance.rate = 0.96;
     utterance.pitch = 1.03;

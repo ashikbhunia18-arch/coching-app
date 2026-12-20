@@ -9,7 +9,11 @@ import {
   RotateCcw,
   Volume2,
 } from 'lucide-react';
-import { getEffectiveLanguageCode, getLanguageByCode } from '../data/curriculum';
+import {
+  detectLanguageCodeFromText,
+  getLanguageByCode,
+  isBengaliSubject,
+} from '../data/curriculum';
 import {
   pauseActiveSpeech,
   resumeActiveSpeech,
@@ -60,7 +64,12 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
   const currentIdxRef = useRef(0);
 
   const effectiveLangCode = solution
-    ? getEffectiveLanguageCode(solution.subject, solution.language)
+    ? isBengaliSubject(solution.subject)
+      ? 'bn'
+      : detectLanguageCodeFromText(
+          `${solution.onlySolution} ${solution.steps[0] || ''}`,
+          solution.language,
+        )
     : 'en';
   const langInfo = getLanguageByCode(effectiveLangCode);
 

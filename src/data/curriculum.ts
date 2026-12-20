@@ -31,6 +31,24 @@ export function getEffectiveLanguageCode(subject: string, selectedLangCode: stri
   return selectedLangCode;
 }
 
+export function detectLanguageCodeFromText(text: string, fallbackCode: string): string {
+  const sample = (text || '').trim();
+  if (!sample) return fallbackCode;
+  if (/[\u0980-\u09FF]/.test(sample)) return 'bn';
+  if (/[\u0900-\u097F]/.test(sample)) return fallbackCode === 'mr' ? 'mr' : 'hi';
+  if (/[\u0B80-\u0BFF]/.test(sample)) return 'ta';
+  if (/[\u0C00-\u0C7F]/.test(sample)) return 'te';
+  if (/[\u0600-\u06FF]/.test(sample)) {
+    if (fallbackCode === 'ur' || /[\u0679\u0688\u0691\u06BA\u06D2]/.test(sample)) return 'ur';
+    return 'ar';
+  }
+  if (/[\u0400-\u04FF]/.test(sample)) return 'ru';
+  if (/[\u3040-\u30FF]/.test(sample)) return 'ja';
+  if (/[\uAC00-\uD7AF]/.test(sample)) return 'ko';
+  if (/[\u4E00-\u9FFF]/.test(sample)) return 'zh';
+  return fallbackCode;
+}
+
 export function getLanguageByCode(code: string): LanguageOption {
   return LANGUAGES.find((l) => l.code === code) ?? LANGUAGES[0];
 }

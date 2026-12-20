@@ -526,10 +526,11 @@ export default function App() {
             semester: resolvedSemester || '',
             syllabusContext,
             languageName: langInfo.label,
+            languageCode: effectiveLangCode,
           }),
         });
         const rawText = await res.text();
-        let data: { error?: string; onlySolution?: string; steps?: unknown[] } = {};
+        let data: { error?: string; onlySolution?: string; steps?: unknown[]; languageCode?: string } = {};
         try {
           data = rawText ? (JSON.parse(rawText) as typeof data) : {};
         } catch {
@@ -543,12 +544,17 @@ export default function App() {
           throw new Error(data?.error || 'Unable to solve your question right now.');
         }
 
+        const resolvedLanguage =
+          typeof data.languageCode === 'string' && data.languageCode.trim()
+            ? data.languageCode.trim().toLowerCase()
+            : effectiveLangCode;
+
         const activeSolution = {
           question,
           subject,
           academicLevel: level,
           stream,
-          language: effectiveLangCode,
+          language: resolvedLanguage,
           onlySolution: String(data.onlySolution || ''),
           steps: Array.isArray(data.steps) ? data.steps.map(String) : [],
         };
@@ -568,7 +574,7 @@ export default function App() {
             subject,
             academicLevel: level,
             stream,
-            language: effectiveLangCode,
+            language: resolvedLanguage,
             question,
             onlySolution: activeSolution.onlySolution,
             steps: activeSolution.steps,

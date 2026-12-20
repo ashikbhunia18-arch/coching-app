@@ -69,6 +69,77 @@ function isBengaliSubject(subject: string): boolean {
   return s.includes('bengali') || s.includes('bangla') || s.includes('বাংলা');
 }
 
+const SUPPORTED_LANG_CODES = new Set([
+  'bn', 'en', 'hi', 'es', 'ar', 'fr', 'de', 'pt', 'ru',
+  'ja', 'ko', 'zh', 'ta', 'te', 'mr', 'ur', 'it', 'tr',
+]);
+
+function detectSpeechLangFromText(
+  text: string,
+  requestedSpeechLang: string,
+  subject: string,
+): { speechLang: string; langName: string } {
+  if (isBengaliSubject(subject) || /[\u0980-\u09FF]/.test(text)) {
+    return { speechLang: 'bn-IN', langName: 'Bengali' };
+  }
+  if (/[\u0900-\u097F]/.test(text)) {
+    return requestedSpeechLang === 'mr-IN'
+      ? { speechLang: 'mr-IN', langName: 'Marathi' }
+      : { speechLang: 'hi-IN', langName: 'Hindi' };
+  }
+  if (/[\u0B80-\u0BFF]/.test(text)) return { speechLang: 'ta-IN', langName: 'Tamil' };
+  if (/[\u0C00-\u0C7F]/.test(text)) return { speechLang: 'te-IN', langName: 'Telugu' };
+  if (/[\u0600-\u06FF]/.test(text)) {
+    if (requestedSpeechLang === 'ur-PK' || /[\u0679\u0688\u0691\u06BA\u06D2]/.test(text)) {
+      return { speechLang: 'ur-PK', langName: 'Urdu' };
+    }
+    return { speechLang: 'ar-SA', langName: 'Arabic' };
+  }
+  if (/[\u0400-\u04FF]/.test(text)) return { speechLang: 'ru-RU', langName: 'Russian' };
+  if (/[\u3040-\u30FF]/.test(text)) return { speechLang: 'ja-JP', langName: 'Japanese' };
+  if (/[\uAC00-\uD7AF]/.test(text)) return { speechLang: 'ko-KR', langName: 'Korean' };
+  if (/[\u4E00-\u9FFF]/.test(text)) return { speechLang: 'zh-CN', langName: 'Chinese' };
+
+  const codeToLabel: Record<string, string> = {
+    'en-US': 'English',
+    'bn-IN': 'Bengali',
+    'hi-IN': 'Hindi',
+    'es-ES': 'Spanish',
+    'ar-SA': 'Arabic',
+    'fr-FR': 'French',
+    'de-DE': 'German',
+    'pt-BR': 'Portuguese',
+    'ru-RU': 'Russian',
+    'ja-JP': 'Japanese',
+    'ko-KR': 'Korean',
+    'zh-CN': 'Chinese',
+    'ta-IN': 'Tamil',
+    'te-IN': 'Telugu',
+    'mr-IN': 'Marathi',
+    'ur-PK': 'Urdu',
+    'it-IT': 'Italian',
+    'tr-TR': 'Turkish',
+  };
+  const safeLang = requestedSpeechLang && codeToLabel[requestedSpeechLang] ? requestedSpeechLang : 'en-US';
+  return { speechLang: safeLang, langName: codeToLabel[safeLang] || 'English' };
+}
+
+function detectCodeFromText(text: string, fallbackCode: string): string {
+  if (/[\u0980-\u09FF]/.test(text)) return 'bn';
+  if (/[\u0900-\u097F]/.test(text)) return fallbackCode === 'mr' ? 'mr' : 'hi';
+  if (/[\u0B80-\u0BFF]/.test(text)) return 'ta';
+  if (/[\u0C00-\u0C7F]/.test(text)) return 'te';
+  if (/[\u0600-\u06FF]/.test(text)) {
+    if (fallbackCode === 'ur' || /[\u0679\u0688\u0691\u06BA\u06D2]/.test(text)) return 'ur';
+    return 'ar';
+  }
+  if (/[\u0400-\u04FF]/.test(text)) return 'ru';
+  if (/[\u3040-\u30FF]/.test(text)) return 'ja';
+  if (/[\uAC00-\uD7AF]/.test(text)) return 'ko';
+  if (/[\u4E00-\u9FFF]/.test(text)) return 'zh';
+  return SUPPORTED_LANG_CODES.has(fallbackCode) ? fallbackCode : 'en';
+}
+
 function resolveResponseLanguage(subject: string, requestedLang: string): {
   languageLabel: string;
   forceBengaliRule: string;
@@ -157,6 +228,8 @@ export async function handleSolve(rawBody: unknown): Promise<HandlerResult> {
     const semester = sanitizeString(body.semester, 32);
     const syllabusContext = sanitizeString(body.syllabusContext, 3500);
     const languageName = sanitizeString(body.languageName, 60) || 'English';
+    const rawLangCode = sanitizeString(body.languageCode, 10).toLowerCase();
+    const fallbackLangCode = SUPPORTED_LANG_CODES.has(rawLangCode) ? rawLangCode : 'en';
 
     if (!question || !subject) {
       return {
@@ -176,21 +249,37 @@ export async function handleSolve(rawBody: unknown): Promise<HandlerResult> {
     }
 
     const { ai } = getAiClients();
-    const { languageLabel, forceBengaliRule } = resolveResponseLanguage(subject, languageName);
+    const isBnSubj = isBengaliSubject(subject);
+    const { languageLabel } = resolveResponseLanguage(subject, languageName);
     const baseContext =
       stream && stream !== 'None' ? `${academicLevel} (${stream})` : academicLevel || 'School';
     const contextLabel = semester ? `${baseContext} — ${semester}` : baseContext;
     const roleLabel = getRoleLabel(academicLevel);
 
+    const languageRule = isBnSubj
+      ? 'MANDATORY BENGALI SCRIPT RULE: This is the Bengali (বাংলা) subject. Regardless of the selected app language or if the student typed in English/Banglish letters, you MUST write EVERY single word strictly in Bengali script (বাংলা) and return "languageCode": "bn".'
+      : [
+          'AUTOMATIC QUESTION-LANGUAGE MATCHING RULE (HIGHEST PRIORITY):',
+          'Ignore the selected app language whenever the Student Question is written in a different language!',
+          '- Detect the EXACT language of the Student Question (including Romanized/transliterated text).',
+          '- If the question is in Bengali script or Banglish (Bengali written in English letters), reply 100% strictly in Bengali script (বাংলা) and set "languageCode": "bn".',
+          '- If the question is in Hindi script or Hinglish (Hindi written in English letters), reply 100% strictly in Hindi script (हिन्दी) and set "languageCode": "hi".',
+          '- If the question is in English, reply 100% strictly in English and set "languageCode": "en".',
+          '- If the question is in any other language (Spanish es, French fr, German de, Arabic ar, Urdu ur, Tamil ta, Telugu te, Marathi mr, Portuguese pt, Russian ru, Japanese ja, Korean ko, Chinese zh, Italian it, Turkish tr), reply 100% strictly in that exact language and native script, and return its matching 2-letter ISO code in "languageCode".',
+          `- ONLY if the question contains purely numbers, formulas, or symbols with no words of any language, use the fallback app language: ${languageLabel} ("languageCode": "${fallbackLangCode}").`,
+          'Do NOT mix languages in your answer except for standard mathematical symbols, chemical formulas, or proper nouns.',
+        ].join('\n');
+
     const systemInstruction = [
       `You are a calm, expert ${roleLabel} teacher helping a student in ${contextLabel} with ${subject}.`,
-      forceBengaliRule,
+      languageRule,
       syllabusContext
         ? `OFFICIAL PRESCRIBED SYLLABUS (base your answer strictly on these chapters/topics when relevant):\n${syllabusContext}`
         : '',
-      `Return a JSON object with exactly two fields:`,
-      `1. "onlySolution": ONLY the direct, concise, accurate final answer (1–3 short sentences or final value with units) strictly in ${languageLabel}. Do NOT include long derivation steps here.`,
-      `2. "steps": An array of 4 to 14 complete, natural, warm spoken-friendly explanation lines in strict logical order, strictly in ${languageLabel}. Cover the entire question thoroughly without skipping details on long or complex questions. Each line should be natural for human voice narration without markdown symbols like **, ##, or backticks.`,
+      `Return a JSON object with exactly three fields:`,
+      `1. "languageCode": The 2-letter ISO code of the language used in your answer (one of: bn, en, hi, es, ar, fr, de, pt, ru, ja, ko, zh, ta, te, mr, ur, it, tr).`,
+      `2. "onlySolution": ONLY the direct, concise, accurate final answer (1–3 short sentences or final value with units) strictly in that matched language. Do NOT include long derivation steps here.`,
+      `3. "steps": An array of 4 to 14 complete, natural, warm spoken-friendly explanation lines in strict logical order, strictly in that matched language. Cover the entire question thoroughly without skipping details on long or complex questions. Each line should be natural for human voice narration without markdown symbols like **, ##, or backticks.`,
       `Avoid markdown formatting characters so voice reading sounds completely natural.`,
     ]
       .filter(Boolean)
@@ -199,7 +288,7 @@ export async function handleSolve(rawBody: unknown): Promise<HandlerResult> {
     const interaction = await callGeminiWithRetry(() =>
       ai.interactions.create({
         model: MODEL,
-        input: `Subject: ${subject}\nLevel: ${contextLabel}\nRequired Response Language: ${languageLabel}\nStudent Question: ${question}`,
+        input: `Subject: ${subject}\nLevel: ${contextLabel}\nFallback App Language (ONLY if question has no language words): ${languageLabel} (${fallbackLangCode})\nStudent Question: ${question}`,
         system_instruction: systemInstruction,
         store: false,
         generation_config: {
@@ -211,25 +300,34 @@ export async function handleSolve(rawBody: unknown): Promise<HandlerResult> {
           schema: {
             type: 'object',
             properties: {
+              languageCode: {
+                type: 'string',
+                description:
+                  '2-letter ISO language code of the response matching the question language (e.g. bn, en, hi, es, ar, fr, de, pt, ru, ja, ko, zh, ta, te, mr, ur, it, tr).',
+              },
               onlySolution: {
                 type: 'string',
-                description: 'The direct, concise final answer strictly in the requested language.',
+                description: 'The direct, concise final answer strictly in the matched question language.',
               },
               steps: {
                 type: 'array',
                 items: { type: 'string' },
                 description:
-                  'Ordered spoken-friendly step-by-step explanation lines strictly in the requested language.',
+                  'Ordered spoken-friendly step-by-step explanation lines strictly in the matched question language.',
               },
             },
-            required: ['onlySolution', 'steps'],
+            required: ['languageCode', 'onlySolution', 'steps'],
           },
         },
       }),
     );
 
     const jsonStr = extractJsonText(interaction.output_text);
-    const parsed = JSON.parse(jsonStr) as { onlySolution?: string; steps?: unknown[] };
+    const parsed = JSON.parse(jsonStr) as {
+      languageCode?: string;
+      onlySolution?: string;
+      steps?: unknown[];
+    };
 
     const onlySolution = sanitizeString(parsed?.onlySolution, 3000);
     const rawSteps = Array.isArray(parsed?.steps) ? parsed.steps : [];
@@ -242,7 +340,17 @@ export async function handleSolve(rawBody: unknown): Promise<HandlerResult> {
       throw new Error('Incomplete solution payload from model.');
     }
 
-    return { status: 200, payload: { onlySolution, steps } };
+    const modelCode = sanitizeString(parsed?.languageCode, 10).toLowerCase().split('-')[0];
+    const resolvedLanguageCode = isBnSubj
+      ? 'bn'
+      : SUPPORTED_LANG_CODES.has(modelCode)
+        ? modelCode
+        : detectCodeFromText(`${onlySolution} ${steps[0] || ''}`, fallbackLangCode);
+
+    return {
+      status: 200,
+      payload: { onlySolution, steps, languageCode: resolvedLanguageCode },
+    };
   } catch (err) {
     console.error('Error in /api/solve:', err);
     return formatApiError(err);
@@ -541,8 +649,11 @@ export async function handleTts(rawBody: unknown): Promise<HandlerResult> {
     }
 
     const cleanText = rawText.replace(/[*#`_~]/g, '').trim();
-    const isBn = isBengaliSubject(subject) || /[\u0980-\u09FF]/.test(cleanText);
-    const speechLang = isBn ? 'bn-IN' : requestedSpeechLang;
+    const { speechLang, langName } = detectSpeechLangFromText(
+      cleanText,
+      requestedSpeechLang,
+      subject,
+    );
     const cacheKey = `${speechLang}|${cleanText}`;
 
     const cached = ttsCache.get(cacheKey);
@@ -551,9 +662,7 @@ export async function handleTts(rawBody: unknown): Promise<HandlerResult> {
     }
 
     const { audioAi } = getAiClients();
-    const stylePrompt = isBn
-      ? 'Sweet, soft, warm, caring young female Bengali tutor speaking very naturally and gently like a real human with a kind smiling tone, natural breathing pauses, clear pronunciation, and smooth steady pace'
-      : 'Sweet, soft, warm, caring young female tutor speaking very naturally and gently like a real human with a kind smiling tone, natural breathing pauses, clear pronunciation, and smooth steady pace';
+    const stylePrompt = `Sweet, soft, warm, caring young female ${langName} tutor speaking very naturally and gently in ${langName} like a real human with a kind smiling tone, natural breathing pauses, clear pronunciation, and smooth steady pace`;
 
     const now = Date.now();
     const candidateModels = [TTS_MODEL, TTS_FALLBACK_MODEL].filter((model) => {
