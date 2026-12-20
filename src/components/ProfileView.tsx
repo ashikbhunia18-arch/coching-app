@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Loader2, RotateCcw } from 'lucide-react';
+import { CheckCircle2, Loader2, LogOut } from 'lucide-react';
 import { ACADEMIC_LEVELS, LANGUAGES, STREAMS } from '../data/curriculum';
 import { AcademicLevel, StreamType, UserProfile } from '../types';
 
@@ -14,14 +14,14 @@ interface ProfileViewProps {
     stream: StreamType;
     preferredLanguage: string;
   }) => Promise<void>;
-  onResetLocalData: () => Promise<void>;
+  onLogout: () => Promise<void>;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   profile,
   lockedStreamForLevel,
   onUpdateProfile,
-  onResetLocalData,
+  onLogout,
 }) => {
   const [nickname, setNickname] = useState(profile.nickname);
   const [age, setAge] = useState(String(profile.age));
@@ -33,7 +33,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [preferredLanguage, setPreferredLanguage] = useState(profile.preferredLanguage);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const needsStream = academicLevel === 'Class 11' || academicLevel === 'Class 12';
@@ -81,10 +80,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8">
         <div className="pb-5 mb-6 border-b border-slate-100">
-          <p className="text-xs font-medium text-slate-500">Local Profile</p>
-          <p className="mt-1 text-sm font-medium text-slate-800">
-            Progress is saved automatically in your browser on this device. No sign-in required.
-          </p>
+          <p className="text-xs font-medium text-slate-500">Signed in with Google</p>
+          <p className="mt-1 text-base font-semibold text-slate-900 break-all">{profile.email}</p>
         </div>
 
         <form onSubmit={handleSave} className="space-y-5">
@@ -246,42 +243,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       <section className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-bold text-slate-900">Reset local progress</h2>
+          <h2 className="text-base font-bold text-slate-900">Sign out</h2>
           <p className="text-sm text-slate-600">
-            Clears your saved doubts, exam results, locked combinations, and profile details from this browser.
+            Ends your current session on this device.
           </p>
         </div>
-        {confirmReset ? (
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setConfirmReset(false)}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50 transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                await onResetLocalData();
-                setConfirmReset(false);
-              }}
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>Confirm reset</span>
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setConfirmReset(true)}
-            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm font-semibold hover:bg-red-100 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4" />
-            <span>Reset data</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={onLogout}
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm font-semibold hover:bg-red-100 transition-colors whitespace-nowrap cursor-pointer"
+        >
+          <LogOut className="w-4 h-4" />
+          <span>Logout</span>
+        </button>
       </section>
     </div>
   );

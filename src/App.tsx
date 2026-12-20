@@ -1,4 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import { Loader2 } from 'lucide-react';
+import { AdminPanelView } from './components/AdminPanelView';
+import { LoginView, ProfileSetupView } from './components/AuthViews';
 import { ExamView } from './components/ExamView';
 import { HistoryView } from './components/HistoryView';
 import {
@@ -17,29 +21,35 @@ import {
   getSubjectSyllabus,
   serializeSyllabusContext,
 } from './data/syllabus';
+import { auth, googleProvider } from './firebase';
+import {
+  createUserProfile,
+  deleteStudyHistoryEntry,
+  getUserProfile,
+  listUserExamResults,
+  listUserStudyHistory,
+  saveExamResult,
+  saveStudyHistory,
+  updateUserProfile,
+} from './lib/firestoreService';
 import { stopAllSpeech } from './lib/speech';
 import {
-  clearAllLocalData,
-  createDefaultLocalProfile,
-  deleteLocalDoubt,
-  loadLocalDoubts,
-  loadLocalExams,
+  clearStoredSession,
   loadLockedSubjectCombination,
   loadPreferredLanguage,
   loadSelectedSemester,
   loadStoredProfile,
   loadSubjectCombination,
-  LOCAL_USER_ID,
-  saveLocalDoubt,
-  saveLocalExam,
   saveLockedSubjectCombination,
   savePreferredLanguage,
   saveSelectedSemester,
   saveStoredProfile,
+  saveStoredSession,
   saveSubjectCombination,
 } from './lib/storage';
 import {
   AcademicLevel,
+  ADMIN_EMAIL,
   ExamResult,
   RouteState,
   StreamType,
@@ -74,26 +84,31 @@ function getPageTitle(route: RouteState): string {
       return 'Study History';
     case 'profile':
       return 'Profile';
+    case 'admin':
+      return 'Admin Panel';
     default:
       return 'VidyaPath';
   }
 }
 
 export default function App() {
-  const [language, setLanguage] = useState<string>(() => loadPreferredLanguage());
-  const [profile, setProfile] = useState<UserProfile>(() => {
-    const saved = loadStoredProfile(LOCAL_USER_ID);
-    if (saved) return saved;
-    const created = createDefaultLocalProfile(loadPreferredLanguage());
-    saveStoredProfile(created);
-    return created;
-  });
+  const [authReady, setAuthReady] = useState(false);
+  const [fbUser, setFbUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [needsProfileSetup, setNeedsProfileSetup] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [setupSaving, setSetupSaving] = useState(false);
+  const [setupError, setSetupError] = useState<string | null>(null);
 
+  const [language, setLanguage] = useState<string>(() => loadPreferredLanguage());
   const [routeStack, setRouteStack] = useState<RouteState[]>([INITIAL_ROUTE]);
   const [protectionToast, setProtectionToast] = useState<string | null>(null);
 
-  const [doubts, setDoubts] = useState<StudyHistoryEntry[]>(() => loadLocalDoubts());
-  const [exams, setExams] = useState<ExamResult[]>(() => loadLocalExams());
+  const [doubts, setDoubts] = useState<StudyHistoryEntry[]>([]);
+  const [exams, setExams] = useState<ExamResult[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
 
   const [solutionLoading, setSolutionLoading] = useState(false);
   const [solutionError, setSolutionError] = useState<string | null>(null);
@@ -104,7 +119,7 @@ export default function App() {
   stackRef.current = routeStack;
 
   const currentRoute = routeStack[routeStack.length - 1] ?? INITIAL_ROUTE;
-  const userId = profile.uid || LOCAL_USER_ID;
+  const isAdmin = Boolean(fbUser?.email === ADMIN_EMAIL && fbUser?.emailVerified);
 
   const showProtectionNotice = useCallback((message: string) => {
     setProtectionToast(message);
@@ -227,7 +242,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
-  const resetToTab = useCallback((screen: 'home' | 'history' | 'profile') => {
+  const resetToTab = useCallback((screen: 'home' | 'history' | 'profile' | 'admin') => {
     stopAllSpeech();
     if (screen === 'home') {
       setRouteStack([INITIAL_ROUTE]);
@@ -256,27 +271,157 @@ export default function App() {
     }
   }, []);
 
-  const handleLanguageChange = (code: string) => {
+  // Load user's Study History (doubts + exam results)
+  const loadHistory = useCallback(async (uid: string) => {
+    setHistoryLoading(true);
+    try {
+      const [fetchedDoubts, fetchedExams] = await Promise.all([
+        listUserStudyHistory(uid),
+        listUserExamResults(uid),
+      ]);
+      setDoubts(fetchedDoubts);
+      setExams(fetchedExams);
+    } catch (err) {
+      console.error('Failed loading study history:', err);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  // Firebase Auth readiness gate + localStorage session persistence
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setFbUser(user);
+      if (!user) {
+        setProfile(null);
+        setNeedsProfileSetup(false);
+        setDoubts([]);
+        setExams([]);
+        setAuthReady(true);
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      saveStoredSession({
+        uid: user.uid,
+        email: user.email || '',
+        loginTime: nowIso,
+      });
+
+      const cached = loadStoredProfile(user.uid);
+      if (cached) {
+        setProfile(cached);
+        setLanguage(cached.preferredLanguage || loadPreferredLanguage());
+      }
+
+      setProfileLoading(!cached);
+      try {
+        const remote = await getUserProfile(user.uid);
+        if (remote) {
+          const synced = { ...remote, loginTime: nowIso };
+          setProfile(synced);
+          setNeedsProfileSetup(false);
+          setLanguage(remote.preferredLanguage || loadPreferredLanguage());
+          saveStoredProfile(synced);
+          savePreferredLanguage(remote.preferredLanguage || 'en');
+          await updateUserProfile(user.uid, { loginTime: nowIso }).catch(() => {});
+          loadHistory(user.uid);
+        } else {
+          setProfile(null);
+          setNeedsProfileSetup(true);
+        }
+      } catch (err) {
+        console.error('Profile fetch error:', err);
+        if (!cached) setNeedsProfileSetup(true);
+      } finally {
+        setProfileLoading(false);
+        setAuthReady(true);
+      }
+    });
+
+    return () => unsubscribe();
+  }, [loadHistory]);
+
+  const handleGoogleLogin = async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/popup-closed-by-user') {
+        setAuthError('Sign-in was canceled before finishing.');
+      } else {
+        setAuthError('Could not complete Google Sign-In. Please allow popups and try again.');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleProfileSetupSubmit = async (data: {
+    nickname: string;
+    age: number;
+    schoolName: string;
+    academicLevel: AcademicLevel;
+    stream: StreamType;
+  }) => {
+    if (!fbUser || !fbUser.email) return;
+    setSetupSaving(true);
+    setSetupError(null);
+    try {
+      const created = await createUserProfile({
+        uid: fbUser.uid,
+        email: fbUser.email,
+        nickname: data.nickname,
+        age: data.age,
+        schoolName: data.schoolName,
+        academicLevel: data.academicLevel,
+        stream: data.stream,
+        preferredLanguage: language,
+        loginTime: new Date().toISOString(),
+      });
+      setProfile(created);
+      setNeedsProfileSetup(false);
+      saveStoredProfile(created);
+      loadHistory(fbUser.uid);
+    } catch (err) {
+      setSetupError(err instanceof Error ? err.message : 'Unable to save profile.');
+    } finally {
+      setSetupSaving(false);
+    }
+  };
+
+  const handleLanguageChange = async (code: string) => {
     setLanguage(code);
     savePreferredLanguage(code);
-    const next: UserProfile = { ...profile, preferredLanguage: code };
-    setProfile(next);
-    saveStoredProfile(next);
+    if (profile && fbUser) {
+      const next = { ...profile, preferredLanguage: code };
+      setProfile(next);
+      saveStoredProfile(next);
+      await updateUserProfile(fbUser.uid, { preferredLanguage: code }).catch(() => {});
+    }
   };
 
   const getEffectiveLockedCombo = useCallback(
     (level: AcademicLevel) => {
-      const locked = loadLockedSubjectCombination(userId, level);
+      if (!fbUser) return null;
+      const locked = loadLockedSubjectCombination(fbUser.uid, level);
       if (locked) return locked;
-      if (profile.academicLevel === level && profile.stream && profile.stream !== 'None') {
-        const legacy = loadSubjectCombination(userId, level, profile.stream);
+      if (
+        profile &&
+        profile.academicLevel === level &&
+        profile.stream &&
+        profile.stream !== 'None'
+      ) {
+        const legacy = loadSubjectCombination(fbUser.uid, level, profile.stream);
         if (legacy && legacy.length > 0) {
-          return saveLockedSubjectCombination(userId, level, profile.stream, legacy);
+          return saveLockedSubjectCombination(fbUser.uid, level, profile.stream, legacy);
         }
       }
       return null;
     },
-    [userId, profile],
+    [fbUser, profile],
   );
 
   const handleSelectLevel = (level: AcademicLevel) => {
@@ -311,6 +456,7 @@ export default function App() {
   };
 
   const handleOpenMyTrack = () => {
+    if (!profile || !fbUser) return;
     if (profile.academicLevel === 'Class 11' || profile.academicLevel === 'Class 12') {
       const locked = getEffectiveLockedCombo(profile.academicLevel);
       if (locked) {
@@ -406,34 +552,36 @@ export default function App() {
           return copy;
         });
 
-        const savedEntry = saveLocalDoubt({
-          userId,
-          subject,
-          academicLevel: level,
-          stream,
-          language: effectiveLangCode,
-          question,
-          onlySolution: activeSolution.onlySolution,
-          steps: activeSolution.steps,
-        });
-        setDoubts((prev) => [savedEntry, ...prev]);
-        setSolutionSaved(true);
+        if (fbUser && profile) {
+          const savedEntry = await saveStudyHistory({
+            userId: fbUser.uid,
+            subject,
+            academicLevel: level,
+            stream,
+            language: effectiveLangCode,
+            question,
+            onlySolution: activeSolution.onlySolution,
+            steps: activeSolution.steps,
+          });
+          setDoubts((prev) => [savedEntry, ...prev]);
+          setSolutionSaved(true);
+        }
       } catch (err) {
         setSolutionError(err instanceof Error ? err.message : 'Unable to generate solution.');
       } finally {
         setSolutionLoading(false);
       }
     },
-    [userId],
+    [fbUser, profile],
   );
 
   const handleSendQuestion = (question: string) => {
-    const level = currentRoute.selectedTrack || profile.academicLevel || 'Class 10';
-    const stream = currentRoute.selectedStream || profile.stream || 'None';
+    const level = currentRoute.selectedTrack || profile?.academicLevel || 'Class 10';
+    const stream = currentRoute.selectedStream || profile?.stream || 'None';
     const subject = currentRoute.selectedSubject || 'General';
     const semester =
       currentRoute.selectedSemester ||
-      loadSelectedSemester(userId, level) ||
+      (fbUser ? loadSelectedSemester(fbUser.uid, level) : null) ||
       getDefaultSemesterForLevel(level);
 
     pushRoute({
@@ -472,12 +620,12 @@ export default function App() {
   };
 
   const handleSaveExamResult = async (resultData: Omit<ExamResult, 'id' | 'createdAt' | 'createdAtIso'>) => {
-    const saved = saveLocalExam(resultData);
+    const saved = await saveExamResult(resultData);
     setExams((prev) => [saved, ...prev]);
   };
 
   const handleDeleteDoubt = async (id: string) => {
-    deleteLocalDoubt(id);
+    await deleteStudyHistoryEntry(id);
     setDoubts((prev) => prev.filter((d) => d.id !== id));
   };
 
@@ -489,6 +637,8 @@ export default function App() {
     stream: StreamType;
     preferredLanguage: string;
   }) => {
+    if (!fbUser || !profile) return;
+    await updateUserProfile(fbUser.uid, patch);
     const updated: UserProfile = {
       ...profile,
       ...patch,
@@ -499,28 +649,62 @@ export default function App() {
     savePreferredLanguage(patch.preferredLanguage);
   };
 
-  const handleResetLocalData = async () => {
+  const handleLogout = async () => {
     stopAllSpeech();
-    clearAllLocalData();
-    const fresh = createDefaultLocalProfile(language);
-    saveStoredProfile(fresh);
-    setProfile(fresh);
-    setDoubts([]);
-    setExams([]);
+    clearStoredSession();
     setRouteStack([INITIAL_ROUTE]);
-    showProtectionNotice('Local progress cleared.');
+    await signOut(auth);
   };
+
+  // Boot loading screen
+  if (!authReady || profileLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F8FA]">
+        <div className="text-center">
+          <Loader2 className="w-7 h-7 animate-spin text-[#1D4ED8] mx-auto" />
+          <p className="mt-3 text-sm font-medium text-slate-600">Loading VidyaPath...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Unauthenticated -> Login screen
+  if (!fbUser) {
+    return (
+      <LoginView
+        language={language}
+        onLanguageChange={handleLanguageChange}
+        onGoogleLogin={handleGoogleLogin}
+        loading={authLoading}
+        error={authError}
+      />
+    );
+  }
+
+  // First login -> Mandatory Profile Setup
+  if (needsProfileSetup || !profile) {
+    return (
+      <ProfileSetupView
+        email={fbUser.email || ''}
+        initialNickname={fbUser.displayName?.split(' ')[0] || ''}
+        language={language}
+        onSubmit={handleProfileSetupSubmit}
+        saving={setupSaving}
+        error={setupError}
+      />
+    );
+  }
 
   const activeLevel = currentRoute.selectedTrack || profile.academicLevel;
   const activeStream = currentRoute.selectedStream || profile.stream || 'None';
   const activeSubject = currentRoute.selectedSubject || 'Mathematics';
   const activeSemester =
     currentRoute.selectedSemester ||
-    loadSelectedSemester(userId, activeLevel) ||
+    loadSelectedSemester(fbUser.uid, activeLevel) ||
     getDefaultSemesterForLevel(activeLevel);
 
   const handleSemesterChange = (nextSemester: string) => {
-    saveSelectedSemester(userId, activeLevel, nextSemester);
+    saveSelectedSemester(fbUser.uid, activeLevel, nextSemester);
     setRouteStack((prev) => {
       const copy = [...prev];
       const topIdx = copy.length - 1;
@@ -536,11 +720,11 @@ export default function App() {
       <NavigationShell
         activeScreen={currentRoute.screen}
         canGoBack={routeStack.length > 1}
-        isAdmin={false}
+        isAdmin={isAdmin}
         language={language}
         onLanguageChange={handleLanguageChange}
         onNavigateTab={(tab) => {
-          if (tab === 'admin') return;
+          if (tab === 'admin' && !isAdmin) return;
           resetToTab(tab);
         }}
         onBack={goBack}
@@ -575,24 +759,25 @@ export default function App() {
             stream={activeStream}
             initialSelected={
               getEffectiveLockedCombo(activeLevel)?.subjects ??
-              loadSubjectCombination(userId, activeLevel, activeStream)
+              loadSubjectCombination(fbUser.uid, activeLevel, activeStream)
             }
             onBack={goBack}
             onConfirm={(selectedNames) => {
               const saved = saveLockedSubjectCombination(
-                userId,
+                fbUser.uid,
                 activeLevel,
                 activeStream,
                 selectedNames,
               );
               const finalStream = (saved?.stream || activeStream) as StreamType;
               if (!saved) {
-                saveSubjectCombination(userId, activeLevel, activeStream, selectedNames);
+                saveSubjectCombination(fbUser.uid, activeLevel, activeStream, selectedNames);
               }
               if (profile.academicLevel === activeLevel && profile.stream !== finalStream) {
                 const updated: UserProfile = { ...profile, stream: finalStream };
                 setProfile(updated);
                 saveStoredProfile(updated);
+                updateUserProfile(fbUser.uid, { stream: finalStream }).catch(() => {});
               }
               const subjectsRoute: RouteState = {
                 screen: 'subjects',
@@ -625,7 +810,7 @@ export default function App() {
                 lockedCombo
                   ? lockedCombo.subjects
                   : activeLevel === 'Class 11' || activeLevel === 'Class 12'
-                    ? loadSubjectCombination(userId, activeLevel, activeStream)
+                    ? loadSubjectCombination(fbUser.uid, activeLevel, activeStream)
                     : null
               }
               isCombinationLocked={Boolean(lockedCombo)}
@@ -726,7 +911,7 @@ export default function App() {
           <HistoryView
             doubts={doubts}
             exams={exams}
-            loading={false}
+            loading={historyLoading}
             onOpenDoubt={handleOpenHistoryEntry}
             onDeleteDoubt={handleDeleteDoubt}
           />
@@ -740,9 +925,11 @@ export default function App() {
               return locked ? (locked.stream as StreamType) : null;
             }}
             onUpdateProfile={handleProfileUpdate}
-            onResetLocalData={handleResetLocalData}
+            onLogout={handleLogout}
           />
         )}
+
+        {currentRoute.screen === 'admin' && isAdmin && <AdminPanelView />}
       </NavigationShell>
 
       {protectionToast && (
