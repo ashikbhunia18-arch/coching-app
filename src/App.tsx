@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -102,12 +100,19 @@ function getPageTitle(route: RouteState): string {
   }
 }
 
-function isInIframe(): boolean {
-  try {
-    return window.self !== window.top;
-  } catch {
-    return true;
-  }
+function isCapacitorWebView(): boolean {
+  if (typeof window === 'undefined') return false;
+  const { protocol, hostname, port } = window.location;
+  const hasCap = Boolean(
+    (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.(),
+  );
+  return (
+    hasCap ||
+    protocol === 'capacitor:' ||
+    protocol === 'ionic:' ||
+    protocol === 'file:' ||
+    ((protocol === 'https:' || protocol === 'http:') && hostname === 'localhost' && !port)
+  );
 }
 
 function mapGoogleAuthError(err: unknown): string {
@@ -118,7 +123,10 @@ function mapGoogleAuthError(err: unknown): string {
     case 'auth/cancelled-popup-request':
       return 'Sign-in was cancelled. Tap Continue with Google to try again.';
     case 'auth/popup-blocked':
-      return 'Google Sign-In popup was blocked. Please allow popups or open VidyaPath in Chrome.';
+    case 'auth/operation-not-supported-in-this-environment':
+      return isCapacitorWebView()
+        ? 'Android WebView blocks Google Sign-In popups. Open https://coching-app-tawny.vercel.app in Chrome (or install the VidyaPath web/TWA app) to sign in with Google.'
+        : 'Google Sign-In popup was blocked. Please allow popups in your browser and try again.';
     case 'auth/unauthorized-domain':
       return 'This domain is not authorized in Firebase Console. Add it under Authentication → Settings → Authorized domains.';
     case 'auth/network-request-failed':
@@ -169,15 +177,6 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => {
       setProtectionToast(null);
     }, 2200);
-  }, []);
-
-  // Complete any redirect-based Google sign-in result on app launch
-  useEffect(() => {
-    getRedirectResult(auth).catch((err) => {
-      if (err) {
-        setAuthError(mapGoogleAuthError(err));
-      }
-    });
   }, []);
 
   // Firebase Auth state listener (Google Login only)
@@ -502,21 +501,6 @@ export default function App() {
       await signInWithPopup(auth, googleProvider);
       setRouteStack([INITIAL_ROUTE]);
     } catch (err) {
-      const code =
-        err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
-      // Inside standalone/Capacitor WebView where popups are unsupported, fall back to redirect flow
-      if (
-        !isInIframe() &&
-        (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
-      ) {
-        try {
-          await signInWithRedirect(auth, googleProvider);
-          return;
-        } catch (redirectErr) {
-          setAuthError(mapGoogleAuthError(redirectErr));
-          return;
-        }
-      }
       setAuthError(mapGoogleAuthError(err));
     } finally {
       setAuthLoading(false);
