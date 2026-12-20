@@ -108,7 +108,17 @@ export const ExamView: React.FC<ExamViewProps> = ({
           nonce: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         }),
       });
-      const data = await response.json();
+      const rawText = await response.text();
+      let data: { error?: string; mcqs?: McqQuestion[]; saqs?: SaqQuestion[] } = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+      } catch {
+        throw new Error(
+          response.status === 404
+            ? 'API route /api/exam/generate was not found (404). Please redeploy with the /api folder and vercel.json included.'
+            : `Server returned an unexpected response (${response.status}). Please try again.`,
+        );
+      }
       if (!response.ok) {
         throw new Error(data?.error || 'Could not generate exam questions.');
       }

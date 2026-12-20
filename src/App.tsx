@@ -528,7 +528,17 @@ export default function App() {
             languageName: langInfo.label,
           }),
         });
-        const data = await res.json();
+        const rawText = await res.text();
+        let data: { error?: string; onlySolution?: string; steps?: unknown[] } = {};
+        try {
+          data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+        } catch {
+          throw new Error(
+            res.status === 404
+              ? 'API route /api/solve was not found (404). Please redeploy with the /api folder and vercel.json included.'
+              : `Server returned an unexpected response (${res.status}). Please try again.`,
+          );
+        }
         if (!res.ok) {
           throw new Error(data?.error || 'Unable to solve your question right now.');
         }
