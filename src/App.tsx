@@ -127,8 +127,10 @@ function mapGoogleAuthError(err: unknown): string {
       return isCapacitorWebView()
         ? 'Android WebView blocks Google Sign-In popups. Open https://coching-app-tawny.vercel.app in Chrome (or install the VidyaPath web/TWA app) to sign in with Google.'
         : 'Google Sign-In popup was blocked. Please allow popups in your browser and try again.';
-    case 'auth/unauthorized-domain':
-      return 'This domain is not authorized in Firebase Console. Add it under Authentication → Settings → Authorized domains.';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+      return `Domain "${host}" is not authorized in Firebase Console. Add "${host}" under Authentication → Settings → Authorized domains (note: for native Google Login on Android, use the Chrome TWA app at https://coching-app-tawny.vercel.app).`;
+    }
     case 'auth/network-request-failed':
       return 'Network error. Please check your internet connection and try again.';
     default:

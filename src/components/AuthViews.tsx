@@ -20,19 +20,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
 }) => {
   return (
     <div className="min-h-screen bg-[#F7F8FA] flex flex-col">
-      <header className="w-full max-w-6xl mx-auto px-6 py-5 flex items-center justify-between gap-4">
-        <div className="inline-flex items-center gap-2.5 shrink-0">
+      <header className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-5 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="inline-flex items-center gap-2 shrink-0">
           <img
             src="/app-logo.png"
             alt="VidyaPath logo"
-            className="w-9 h-9 object-contain shrink-0"
+            className="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0"
           />
-          <span className="font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap">
+          <span className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap">
             VidyaPath
           </span>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Globe className="w-4 h-4 text-slate-500" aria-hidden="true" />
+        <div className="flex items-center gap-1.5 min-w-0 shrink">
+          <Globe className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
           <label htmlFor="login-lang" className="sr-only">
             Language
           </label>
@@ -40,7 +40,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             id="login-lang"
             value={language}
             onChange={(e) => onLanguageChange(e.target.value)}
-            className="text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
+            className="max-w-[148px] sm:max-w-[220px] min-w-0 truncate text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 sm:px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
           >
             {LANGUAGES.map((l) => (
               <option key={l.code} value={l.code}>
