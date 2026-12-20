@@ -186,3 +186,106 @@ export function loadSelectedSemester(uid: string, level: string): string | null 
     return null;
   }
 }
+
+export const LOCAL_USER_ID = 'local-student';
+
+const LOCAL_DATA_KEYS = {
+  doubts: 'vidyapath_doubts_v1',
+  exams: 'vidyapath_exams_v1',
+};
+
+export function createDefaultLocalProfile(preferredLanguage = 'en'): UserProfile {
+  return {
+    uid: LOCAL_USER_ID,
+    email: '',
+    nickname: 'Student',
+    age: 16,
+    schoolName: 'My School',
+    academicLevel: 'Class 10',
+    stream: 'None',
+    preferredLanguage,
+    loginTime: new Date().toISOString(),
+  };
+}
+
+export function loadLocalDoubts(): import('../types').StudyHistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_DATA_KEYS.doubts);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalDoubt(
+  entry: Omit<import('../types').StudyHistoryEntry, 'id' | 'createdAt' | 'createdAtIso'>,
+): import('../types').StudyHistoryEntry {
+  const saved: import('../types').StudyHistoryEntry = {
+    ...entry,
+    id: `local-doubt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    createdAtIso: new Date().toISOString(),
+  };
+  try {
+    const current = loadLocalDoubts();
+    const updated = [saved, ...current].slice(0, 100);
+    localStorage.setItem(LOCAL_DATA_KEYS.doubts, JSON.stringify(updated));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return saved;
+}
+
+export function deleteLocalDoubt(id: string): void {
+  try {
+    const updated = loadLocalDoubts().filter((d) => d.id !== id);
+    localStorage.setItem(LOCAL_DATA_KEYS.doubts, JSON.stringify(updated));
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadLocalExams(): import('../types').ExamResult[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_DATA_KEYS.exams);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalExam(
+  result: Omit<import('../types').ExamResult, 'id' | 'createdAt' | 'createdAtIso'>,
+): import('../types').ExamResult {
+  const saved: import('../types').ExamResult = {
+    ...result,
+    id: `local-exam-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    createdAtIso: new Date().toISOString(),
+  };
+  try {
+    const current = loadLocalExams();
+    const updated = [saved, ...current].slice(0, 100);
+    localStorage.setItem(LOCAL_DATA_KEYS.exams, JSON.stringify(updated));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return saved;
+}
+
+export function clearAllLocalData(): void {
+  try {
+    const toRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('vidyapath_') && k !== KEYS.language) {
+        toRemove.push(k);
+      }
+    }
+    toRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // Ignore
+  }
+}
