@@ -1,0 +1,6 @@
+{
+  "name": "VidyaPath",
+  "description": "Multilingual educational AI study companion with step-by-step voice explanations, dynamic exams, study history, and class/stream learning paths for Class 5–12, JEE, and NEET.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

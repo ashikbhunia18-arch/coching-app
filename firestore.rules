@@ -1,0 +1,199 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Hardened Helper Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && request.auth.token.email == 'ad0535070@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAcademicLevel(level) {
+      return level is string && level in [
+        'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10',
+        'Class 11', 'Class 12', 'JEE', 'NEET'
+      ];
+    }
+
+    function isValidStream(stream) {
+      return stream is string && stream in [
+        'None', 'Arts', 'Pure Science', 'Bio Science', 'Commerce'
+      ];
+    }
+
+    // ---- Entity Validation Blueprints (No existing() or diff() inside) ----
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'email', 'nickname', 'age', 'schoolName',
+        'academicLevel', 'stream', 'preferredLanguage',
+        'loginTime', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'email', 'nickname', 'age', 'schoolName',
+        'academicLevel', 'stream', 'preferredLanguage',
+        'loginTime', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+      && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 60
+      && data.age is int && data.age >= 4 && data.age <= 100
+      && data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 120
+      && isValidAcademicLevel(data.academicLevel)
+      && isValidStream(data.stream)
+      && data.preferredLanguage is string && data.preferredLanguage.size() >= 2 && data.preferredLanguage.size() <= 32
+      && data.loginTime is string && data.loginTime.size() >= 1 && data.loginTime.size() <= 64
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyHistoryEntry(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'subject', 'academicLevel', 'stream',
+        'language', 'question', 'onlySolution', 'steps', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'userId', 'subject', 'academicLevel', 'stream',
+        'language', 'question', 'onlySolution', 'steps', 'createdAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.userId)
+      && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+      && data.academicLevel is string && data.academicLevel.size() >= 1 && data.academicLevel.size() <= 40
+      && data.stream is string && data.stream.size() >= 1 && data.stream.size() <= 40
+      && data.language is string && data.language.size() >= 2 && data.language.size() <= 32
+      && data.question is string && data.question.size() >= 1 && data.question.size() <= 2000
+      && data.onlySolution is string && data.onlySolution.size() >= 1 && data.onlySolution.size() <= 2000
+      && data.steps is list && data.steps.size() >= 1 && data.steps.size() <= 40
+      && data.steps[0] is string && data.steps[0].size() <= 1000
+      && data.createdAt is timestamp;
+    }
+
+    function isValidExamResult(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'userEmail', 'userNickname', 'academicLevel',
+        'stream', 'subject', 'language', 'mcqScore', 'mcqTotal',
+        'saqScore', 'saqTotal', 'totalScore', 'maxScore',
+        'percentage', 'items', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'userId', 'userEmail', 'userNickname', 'academicLevel',
+        'stream', 'subject', 'language', 'mcqScore', 'mcqTotal',
+        'saqScore', 'saqTotal', 'totalScore', 'maxScore',
+        'percentage', 'items', 'createdAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.userId)
+      && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 254
+      && data.userNickname is string && data.userNickname.size() >= 1 && data.userNickname.size() <= 60
+      && data.academicLevel is string && data.academicLevel.size() >= 1 && data.academicLevel.size() <= 40
+      && data.stream is string && data.stream.size() >= 1 && data.stream.size() <= 40
+      && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+      && data.language is string && data.language.size() >= 2 && data.language.size() <= 32
+      && data.mcqScore is int && data.mcqScore >= 0 && data.mcqScore <= 10
+      && data.mcqTotal is int && data.mcqTotal >= 1 && data.mcqTotal <= 10
+      && data.saqScore is number && data.saqScore >= 0 && data.saqScore <= 10
+      && data.saqTotal is int && data.saqTotal >= 0 && data.saqTotal <= 10
+      && data.totalScore is number && data.totalScore >= 0 && data.totalScore <= 20
+      && data.maxScore is int && data.maxScore >= 1 && data.maxScore <= 20
+      && data.percentage is int && data.percentage >= 0 && data.percentage <= 100
+      && data.items is list && data.items.size() >= 1 && data.items.size() <= 10
+      && data.items[0] is map
+      && data.createdAt is timestamp;
+    }
+
+    // ---- Collection: users/{userId} (Contains PII) ----
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedEmail()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedEmail()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId)
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'nickname', 'age', 'schoolName', 'academicLevel',
+              'stream', 'preferredLanguage', 'loginTime', 'updatedAt'
+            ]))
+          || isAdmin()
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---- Collection: studyHistory/{entryId} ----
+    match /studyHistory/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedEmail()
+        && isValidId(entryId)
+        && isValidStudyHistoryEntry(incoming())
+        && incoming().id == entryId
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(entryId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Collection: examResults/{resultId} ----
+    match /examResults/{resultId} {
+      allow get: if isSignedIn() && isValidId(resultId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedEmail()
+        && isValidId(resultId)
+        && isValidExamResult(incoming())
+        && incoming().id == resultId
+        && incoming().userId == request.auth.uid
+        && incoming().userEmail == request.auth.token.email
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(resultId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+  }
+}

@@ -1,0 +1,262 @@
+import React, { useState } from 'react';
+import { CheckCircle2, Loader2, LogOut } from 'lucide-react';
+import { ACADEMIC_LEVELS, LANGUAGES, STREAMS } from '../data/curriculum';
+import { AcademicLevel, StreamType, UserProfile } from '../types';
+
+interface ProfileViewProps {
+  profile: UserProfile;
+  lockedStreamForLevel?: (level: AcademicLevel) => StreamType | null;
+  onUpdateProfile: (patch: {
+    nickname: string;
+    age: number;
+    schoolName: string;
+    academicLevel: AcademicLevel;
+    stream: StreamType;
+    preferredLanguage: string;
+  }) => Promise<void>;
+  onLogout: () => Promise<void>;
+}
+
+export const ProfileView: React.FC<ProfileViewProps> = ({
+  profile,
+  lockedStreamForLevel,
+  onUpdateProfile,
+  onLogout,
+}) => {
+  const [nickname, setNickname] = useState(profile.nickname);
+  const [age, setAge] = useState(String(profile.age));
+  const [schoolName, setSchoolName] = useState(profile.schoolName);
+  const [academicLevel, setAcademicLevel] = useState<AcademicLevel>(profile.academicLevel);
+  const [stream, setStream] = useState<StreamType>(
+    profile.stream === 'None' ? 'Pure Science' : profile.stream,
+  );
+  const [preferredLanguage, setPreferredLanguage] = useState(profile.preferredLanguage);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const needsStream = academicLevel === 'Class 11' || academicLevel === 'Class 12';
+  const lockedStream = needsStream && lockedStreamForLevel ? lockedStreamForLevel(academicLevel) : null;
+  const effectiveStream: StreamType = lockedStream || (needsStream ? stream : 'None');
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setSaved(false);
+    setError(null);
+
+    const parsedAge = Number(age);
+    if (!nickname.trim() || !schoolName.trim() || !Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 100) {
+      setError('Please enter valid details in all fields.');
+      setSaving(false);
+      return;
+    }
+
+    try {
+      await onUpdateProfile({
+        nickname: nickname.trim(),
+        age: Math.round(parsedAge),
+        schoolName: schoolName.trim(),
+        academicLevel,
+        stream: effectiveStream,
+        preferredLanguage,
+      });
+      setSaved(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save profile updates.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-6">
+      <div>
+        <h1 className="font-display text-3xl font-bold text-slate-900">Profile</h1>
+        <p className="mt-1.5 text-sm text-slate-600">
+          Update your class, stream, school details, or default study language.
+        </p>
+      </div>
+
+      <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8">
+        <div className="pb-5 mb-6 border-b border-slate-100">
+          <p className="text-xs font-medium text-slate-500">Signed in with Google</p>
+          <p className="mt-1 text-base font-semibold text-slate-900 break-all">{profile.email}</p>
+        </div>
+
+        <form onSubmit={handleSave} className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="sm:col-span-2">
+              <label htmlFor="prof-nickname" className="block text-sm font-medium text-slate-800 mb-1.5">
+                Nickname
+              </label>
+              <input
+                id="prof-nickname"
+                type="text"
+                maxLength={60}
+                required
+                value={nickname}
+                onChange={(e) => {
+                  setNickname(e.target.value);
+                  setSaved(false);
+                }}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="prof-age" className="block text-sm font-medium text-slate-800 mb-1.5">
+                Age
+              </label>
+              <input
+                id="prof-age"
+                type="number"
+                min={4}
+                max={100}
+                required
+                value={age}
+                onChange={(e) => {
+                  setAge(e.target.value);
+                  setSaved(false);
+                }}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="prof-school" className="block text-sm font-medium text-slate-800 mb-1.5">
+              School / Institute Name
+            </label>
+            <input
+              id="prof-school"
+              type="text"
+              maxLength={120}
+              required
+              value={schoolName}
+              onChange={(e) => {
+                setSchoolName(e.target.value);
+                setSaved(false);
+              }}
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="prof-level" className="block text-sm font-medium text-slate-800 mb-1.5">
+                Academic Level
+              </label>
+              <select
+                id="prof-level"
+                value={academicLevel}
+                onChange={(e) => {
+                  setAcademicLevel(e.target.value as AcademicLevel);
+                  setSaved(false);
+                }}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8]"
+              >
+                {ACADEMIC_LEVELS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="prof-lang" className="block text-sm font-medium text-slate-800 mb-1.5">
+                Preferred Language
+              </label>
+              <select
+                id="prof-lang"
+                value={preferredLanguage}
+                onChange={(e) => {
+                  setPreferredLanguage(e.target.value);
+                  setSaved(false);
+                }}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8]"
+              >
+                {LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.nativeLabel} — {l.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {needsStream && (
+            <div>
+              <label htmlFor="prof-stream" className="block text-sm font-medium text-slate-800 mb-1.5">
+                Stream ({academicLevel})
+              </label>
+              <select
+                id="prof-stream"
+                value={lockedStream || stream}
+                disabled={Boolean(lockedStream)}
+                onChange={(e) => {
+                  setStream(e.target.value as StreamType);
+                  setSaved(false);
+                }}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8] disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
+              >
+                {STREAMS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title}
+                  </option>
+                ))}
+              </select>
+              {lockedStream && (
+                <p className="mt-1.5 text-xs text-slate-500">
+                  Locked after your one-time subject combination selection for {academicLevel}.
+                </p>
+              )}
+            </div>
+          )}
+
+          {error && (
+            <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
+              {error}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <button
+              type="submit"
+              disabled={saving}
+              className="min-h-[44px] inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#1E40AF] transition-colors disabled:opacity-60 cursor-pointer"
+            >
+              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>{saving ? 'Saving...' : 'Save changes'}</span>
+            </button>
+
+            {saved && (
+              <span className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Profile saved</span>
+              </span>
+            )}
+          </div>
+        </form>
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">Sign out</h2>
+          <p className="text-sm text-slate-600">
+            Ends your current session on this device.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm font-semibold hover:bg-red-100 transition-colors whitespace-nowrap cursor-pointer"
+        >
+          <LogOut className="w-4 h-4" />
+          <span>Logout</span>
+        </button>
+      </section>
+    </div>
+  );
+};

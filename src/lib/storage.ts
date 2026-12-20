@@ -1,0 +1,188 @@
+import { UserProfile } from '../types';
+
+const KEYS = {
+  profile: 'vidyapath_profile_v1',
+  session: 'vidyapath_session_v1',
+  language: 'vidyapath_language_v1',
+};
+
+export interface StoredSession {
+  uid: string;
+  email: string;
+  loginTime: string;
+}
+
+export function saveStoredSession(session: StoredSession): void {
+  try {
+    localStorage.setItem(KEYS.session, JSON.stringify(session));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadStoredSession(): StoredSession | null {
+  try {
+    const raw = localStorage.getItem(KEYS.session);
+    if (!raw) return null;
+    return JSON.parse(raw) as StoredSession;
+  } catch {
+    return null;
+  }
+}
+
+export function clearStoredSession(): void {
+  try {
+    localStorage.removeItem(KEYS.session);
+    localStorage.removeItem(KEYS.profile);
+  } catch {
+    // Ignore
+  }
+}
+
+export function saveStoredProfile(profile: UserProfile): void {
+  try {
+    localStorage.setItem(KEYS.profile, JSON.stringify(profile));
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadStoredProfile(uid?: string): UserProfile | null {
+  try {
+    const raw = localStorage.getItem(KEYS.profile);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserProfile;
+    if (uid && parsed.uid !== uid) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function savePreferredLanguage(code: string): void {
+  try {
+    localStorage.setItem(KEYS.language, code);
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadPreferredLanguage(): string {
+  try {
+    return localStorage.getItem(KEYS.language) || 'en';
+  } catch {
+    return 'en';
+  }
+}
+
+function comboKey(uid: string, level: string, stream: string): string {
+  return `vidyapath_combo_v1_${uid}_${level}_${stream}`.replace(/\s+/g, '_');
+}
+
+export function saveSubjectCombination(
+  uid: string,
+  level: string,
+  stream: string,
+  subjectNames: string[],
+): void {
+  try {
+    localStorage.setItem(comboKey(uid, level, stream), JSON.stringify(subjectNames));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadSubjectCombination(
+  uid: string,
+  level: string,
+  stream: string,
+): string[] | null {
+  try {
+    const raw = localStorage.getItem(comboKey(uid, level, stream));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const names = parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+    return names.length > 0 ? names : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface LockedSubjectCombination {
+  stream: string;
+  subjects: string[];
+  lockedAt: string;
+}
+
+function lockedComboKey(uid: string, level: string): string {
+  return `vidyapath_locked_combo_v1_${uid}_${level}`.replace(/\s+/g, '_');
+}
+
+export function saveLockedSubjectCombination(
+  uid: string,
+  level: string,
+  stream: string,
+  subjectNames: string[],
+): LockedSubjectCombination | null {
+  try {
+    // One-time lock: do not overwrite if already locked for this user and class level
+    const existing = loadLockedSubjectCombination(uid, level);
+    if (existing) return existing;
+    const record: LockedSubjectCombination = {
+      stream,
+      subjects: subjectNames,
+      lockedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(lockedComboKey(uid, level), JSON.stringify(record));
+    localStorage.setItem(comboKey(uid, level, stream), JSON.stringify(subjectNames));
+    return record;
+  } catch {
+    return null;
+  }
+}
+
+export function loadLockedSubjectCombination(
+  uid: string,
+  level: string,
+): LockedSubjectCombination | null {
+  try {
+    const raw = localStorage.getItem(lockedComboKey(uid, level));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LockedSubjectCombination>;
+    if (!parsed || typeof parsed.stream !== 'string' || !Array.isArray(parsed.subjects)) {
+      return null;
+    }
+    const subjects = parsed.subjects.filter(
+      (x): x is string => typeof x === 'string' && x.trim().length > 0,
+    );
+    if (subjects.length === 0) return null;
+    return {
+      stream: parsed.stream,
+      subjects,
+      lockedAt: typeof parsed.lockedAt === 'string' ? parsed.lockedAt : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+function semKey(uid: string, level: string): string {
+  return `vidyapath_sem_v1_${uid}_${level}`.replace(/\s+/g, '_');
+}
+
+export function saveSelectedSemester(uid: string, level: string, semester: string): void {
+  try {
+    localStorage.setItem(semKey(uid, level), semester);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadSelectedSemester(uid: string, level: string): string | null {
+  try {
+    return localStorage.getItem(semKey(uid, level));
+  } catch {
+    return null;
+  }
+}
