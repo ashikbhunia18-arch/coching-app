@@ -24,7 +24,6 @@ interface HomeViewProps {
   onSelectLevel: (level: AcademicLevel) => void;
   onOpenMyTrack: () => void;
   onOpenHistory: () => void;
-  onOpenMapPointing: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -33,7 +32,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onSelectLevel,
   onOpenMyTrack,
   onOpenHistory,
-  onOpenMapPointing,
 }) => {
   const t = getAppStrings(language);
   const [schoolClass, setSchoolClass] = useState<AcademicLevel>(
@@ -89,34 +87,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             className="w-full h-full object-cover"
           />
         </div>
-      </section>
-
-      {/* Featured Map Pointing Module */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-center shrink-0 text-[#1D4ED8]">
-            <Map className="w-6 h-6" aria-hidden="true" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-[#1D4ED8]">
-              {t.home.mapCardEyebrow}
-            </p>
-            <h2 className="mt-0.5 font-display text-xl font-bold text-slate-900">
-              {t.home.mapCardTitle}
-            </h2>
-            <p className="mt-1 text-sm text-slate-600">
-              {t.home.mapCardDesc}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onOpenMapPointing}
-          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#1E40AF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <span>{t.home.openMaps}</span>
-          <ArrowRight className="w-4 h-4" aria-hidden="true" />
-        </button>
       </section>
 
       {/* Curriculum Tracks */}

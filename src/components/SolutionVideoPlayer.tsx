@@ -1,0 +1,994 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
+  RotateCcw,
+  ShieldCheck,
+  Video,
+  VideoOff,
+  Volume2,
+  X,
+} from 'lucide-react';
+
+interface SolutionVideoPlayerProps {
+  question: string;
+  subject: string;
+  steps: string[];
+  languageCode: string;
+  languageNativeLabel: string;
+  dir?: 'ltr' | 'rtl';
+  activeLineIdx: number;
+  visibleCount: number;
+  isPlaying: boolean;
+  isPaused: boolean;
+  isBuffering: boolean;
+  hasFinished: boolean;
+  audioNotice: string | null;
+  onPlay: () => void;
+  onPause: () => void;
+  onReplay: () => void;
+  onJumpToLine: (lineIndex: number) => void;
+  onCloseVideo: () => void;
+}
+
+type DiagramTheme =
+  | 'bio_safe_cellular'
+  | 'bio_safe_botanical'
+  | 'bio_flowchart'
+  | 'bio_cell'
+  | 'bio_photosynthesis'
+  | 'physics_optics'
+  | 'physics_circuit'
+  | 'physics_wave'
+  | 'physics_mechanics'
+  | 'chemistry_atom'
+  | 'chemistry_reaction'
+  | 'math_geometry'
+  | 'math_graph'
+  | 'geo_monsoon'
+  | 'geo_relief'
+  | 'geo_layers';
+
+interface VideoLabels {
+  videoLesson: string;
+  continuous: string;
+  playVideo: string;
+  pause: string;
+  resume: string;
+  replay: string;
+  fullscreen: string;
+  exitFullscreen: string;
+  hideVideo: string;
+  preparingVoice: string;
+  lineOf: (cur: number, total: number) => string;
+  completed: string;
+  textbookDiagram: string;
+  tapToStart: string;
+  autoFlowNote: string;
+  prev: string;
+  next: string;
+}
+
+function getVideoLabels(langCode: string): VideoLabels {
+  if (langCode === 'bn') {
+    return {
+      videoLesson: 'ভিডিও ব্যাখ্যা',
+      continuous: 'ধারাবাহিক প্লেব্যাক',
+      playVideo: 'ভিডিও চালাও',
+      pause: 'থামাও',
+      resume: 'আবার চালাও',
+      replay: 'পুনরায়',
+      fullscreen: 'ফুলস্ক্রিন',
+      exitFullscreen: 'ছোট করো',
+      hideVideo: 'ভিডিও বন্ধ',
+      preparingVoice: 'ভয়েস তৈরি হচ্ছে...',
+      lineOf: (cur, total) => `লাইন ${String(cur).padStart(2, '0')} / ${String(total).padStart(2, '0')}`,
+      completed: 'সম্পূর্ণ হয়েছে',
+      textbookDiagram: 'পাঠ্যবই-উপযোগী চিত্র',
+      tapToStart: 'লাইন ০১ থেকে শেষ পর্যন্ত একটানা ভয়েসসহ ভিডিও চালাতে ট্যাপ করো',
+      autoFlowNote: 'নিজে থেকেই প্রতিটি লাইন ও চিত্র একে একে পরিবর্তিত হবে',
+      prev: 'আগের',
+      next: 'পরের',
+    };
+  }
+  if (langCode === 'hi') {
+    return {
+      videoLesson: 'वीडियो व्याख्या',
+      continuous: 'लगातार प्लेबैक',
+      playVideo: 'वीडियो चलाएं',
+      pause: 'रोकें',
+      resume: 'फिर चलाएं',
+      replay: 'दोबारा',
+      fullscreen: 'फुलस्क्रीन',
+      exitFullscreen: 'बाहर निकलें',
+      hideVideo: 'वीडियो बंद',
+      preparingVoice: 'आवाज़ तैयार हो रही है...',
+      lineOf: (cur, total) => `पंक्ति ${String(cur).padStart(2, '0')} / ${String(total).padStart(2, '0')}`,
+      completed: 'पूर्ण हुआ',
+      textbookDiagram: 'पाठ्यपुस्तक चित्र',
+      tapToStart: 'पंक्ति 01 से अंत तक लगातार वॉइस वीडियो चलाने के लिए टैप करें',
+      autoFlowNote: 'प्रत्येक पंक्ति और चित्र स्वतः बदलेंगे',
+      prev: 'पिछला',
+      next: 'अगला',
+    };
+  }
+  return {
+    videoLesson: 'Video Explanation',
+    continuous: 'Continuous Playback',
+    playVideo: 'Play Video',
+    pause: 'Pause',
+    resume: 'Resume',
+    replay: 'Replay',
+    fullscreen: 'Fullscreen',
+    exitFullscreen: 'Exit Fullscreen',
+    hideVideo: 'Close Video',
+    preparingVoice: 'Preparing voice...',
+    lineOf: (cur, total) => `Line ${String(cur).padStart(2, '0')} / ${String(total).padStart(2, '0')}`,
+    completed: 'Completed',
+    textbookDiagram: 'Textbook Diagram',
+    tapToStart: 'Tap Play for continuous Line 01 → final line voice & animated lesson',
+    autoFlowNote: 'Diagrams and lines advance automatically with narration',
+    prev: 'Prev',
+    next: 'Next',
+  };
+}
+
+function isSensitiveBiologyTopic(subject: string, question: string, steps: string[]): boolean {
+  const s = (subject || '').toLowerCase();
+  const isBio =
+    s.includes('bio') || s.includes('life') || s.includes('science') || s.includes('nutrit');
+  if (!isBio) return false;
+  const corpus = `${question} ${steps.join(' ')}`.toLowerCase();
+  const keywords = [
+    'reproduction',
+    'reproductive',
+    'fertilization',
+    'fertilisation',
+    'gamete',
+    'zygote',
+    'embryo',
+    'fetus',
+    'foetus',
+    'pregnancy',
+    'menstrua',
+    'puberty',
+    'sperm',
+    'ovum',
+    'ovary',
+    'testis',
+    'uterus',
+    'sexual',
+    'meiosis',
+    'mitosis',
+    'cell division',
+    'pollination',
+    'প্রজনন',
+    'জনন',
+    'নিষেক',
+    'গর্ভধারণ',
+    'ভ্রূণ',
+    'ঋতুচক্র',
+    'বয়ঃসন্ধি',
+    'শুক্রাণু',
+    'ডিম্বাণু',
+    'জননকোষ',
+    'কোষ বিভাজন',
+    'পরাগযোগ',
+    'মাইটোসিস',
+    'মিয়োসিস',
+    'प्रजनन',
+    'निषेचन',
+    'गर्भावस्था',
+    'भ्रूण',
+    'युग्मक',
+    'कोशिका विभाजन',
+    'परागण',
+  ];
+  return keywords.some((kw) => corpus.includes(kw));
+}
+
+function pickDiagramTheme(subject: string, question: string, steps: string[]): {
+  theme: DiagramTheme;
+  isSafeSchematic: boolean;
+} {
+  const s = (subject || '').toLowerCase();
+  const corpus = `${question} ${steps.join(' ')}`.toLowerCase();
+
+  // Strict textbook safety override for reproduction / sensitive biology topics
+  if (isSensitiveBiologyTopic(subject, question, steps)) {
+    if (
+      corpus.includes('flower') ||
+      corpus.includes('plant') ||
+      corpus.includes('pollen') ||
+      corpus.includes('pollinat') ||
+      corpus.includes('ফুল') ||
+      corpus.includes('পরাগ') ||
+      corpus.includes('উদ্ভিদ') ||
+      corpus.includes('पुष्प') ||
+      corpus.includes('परागण')
+    ) {
+      return { theme: 'bio_safe_botanical', isSafeSchematic: true };
+    }
+    if (
+      corpus.includes('mitosis') ||
+      corpus.includes('meiosis') ||
+      corpus.includes('cell') ||
+      corpus.includes('division') ||
+      corpus.includes('gamete') ||
+      corpus.includes('zygote') ||
+      corpus.includes('কোষ') ||
+      corpus.includes('বিভাজন') ||
+      corpus.includes('कोशिका')
+    ) {
+      return { theme: 'bio_safe_cellular', isSafeSchematic: true };
+    }
+    return { theme: 'bio_flowchart', isSafeSchematic: true };
+  }
+
+  if (s.includes('math')) {
+    if (
+      corpus.includes('triangle') ||
+      corpus.includes('circle') ||
+      corpus.includes('angle') ||
+      corpus.includes('pythagoras') ||
+      corpus.includes('ত্রিভুজ') ||
+      corpus.includes('বৃত্ত') ||
+      corpus.includes('জ্যামিতি') ||
+      corpus.includes('त्रिभुज')
+    ) {
+      return { theme: 'math_geometry', isSafeSchematic: false };
+    }
+    return { theme: 'math_graph', isSafeSchematic: false };
+  }
+
+  if (s.includes('chem')) {
+    if (
+      corpus.includes('atom') ||
+      corpus.includes('electron') ||
+      corpus.includes('bohr') ||
+      corpus.includes('shell') ||
+      corpus.includes('পরমাণু') ||
+      corpus.includes('ইলেকট্রন') ||
+      corpus.includes('परमाणु')
+    ) {
+      return { theme: 'chemistry_atom', isSafeSchematic: false };
+    }
+    return { theme: 'chemistry_reaction', isSafeSchematic: false };
+  }
+
+  if (s.includes('geo') || s.includes('ভূগোল') || s.includes('भूगोल')) {
+    if (
+      corpus.includes('monsoon') ||
+      corpus.includes('rain') ||
+      corpus.includes('wind') ||
+      corpus.includes('climate') ||
+      corpus.includes('মৌসুমী') ||
+      corpus.includes('বৃষ্টি') ||
+      corpus.includes('বায়ু') ||
+      corpus.includes('मानसून')
+    ) {
+      return { theme: 'geo_monsoon', isSafeSchematic: false };
+    }
+    if (
+      corpus.includes('layer') ||
+      corpus.includes('atmosphere') ||
+      corpus.includes('crust') ||
+      corpus.includes('mantle') ||
+      corpus.includes('বায়ুমণ্ডল') ||
+      corpus.includes('স্তর') ||
+      corpus.includes('पृथ्वी की परत')
+    ) {
+      return { theme: 'geo_layers', isSafeSchematic: false };
+    }
+    return { theme: 'geo_relief', isSafeSchematic: false };
+  }
+
+  if (s.includes('bio') || s.includes('life')) {
+    if (
+      corpus.includes('photosynth') ||
+      corpus.includes('chlorophyll') ||
+      corpus.includes('সালোকসংশ্লেষ') ||
+      corpus.includes('प्रकाश संश्लेषण')
+    ) {
+      return { theme: 'bio_photosynthesis', isSafeSchematic: false };
+    }
+    return { theme: 'bio_cell', isSafeSchematic: false };
+  }
+
+  // Physics / Physical Science
+  if (
+    corpus.includes('light') ||
+    corpus.includes('lens') ||
+    corpus.includes('mirror') ||
+    corpus.includes('ray') ||
+    corpus.includes('prism') ||
+    corpus.includes('আলো') ||
+    corpus.includes('লেন্স') ||
+    corpus.includes('দর্পণ') ||
+    corpus.includes('प्रकाश')
+  ) {
+    return { theme: 'physics_optics', isSafeSchematic: false };
+  }
+  if (
+    corpus.includes('circuit') ||
+    corpus.includes('ohm') ||
+    corpus.includes('voltage') ||
+    corpus.includes('current') ||
+    corpus.includes('resistor') ||
+    corpus.includes('তড়িৎ') ||
+    corpus.includes('বর্তনী') ||
+    corpus.includes('রোধ') ||
+    corpus.includes('विद्युत')
+  ) {
+    return { theme: 'physics_circuit', isSafeSchematic: false };
+  }
+  if (
+    corpus.includes('wave') ||
+    corpus.includes('sound') ||
+    corpus.includes('frequency') ||
+    corpus.includes('তরঙ্গ') ||
+    corpus.includes('শব্দ') ||
+    corpus.includes('তরঙ্গদৈর্ঘ্য') ||
+    corpus.includes('तरंग')
+  ) {
+    return { theme: 'physics_wave', isSafeSchematic: false };
+  }
+  return { theme: 'physics_mechanics', isSafeSchematic: false };
+}
+
+const StageBadge: React.FC<{ stepIdx: number; total: number }> = ({ stepIdx, total }) => (
+  <span className="font-mono text-[11px] font-semibold tracking-wider text-sky-300 uppercase">
+    STAGE {String(stepIdx + 1).padStart(2, '0')} / {String(Math.max(1, total)).padStart(2, '0')}
+  </span>
+);
+
+const AnimatedDiagramCanvas: React.FC<{
+  theme: DiagramTheme;
+  stepIdx: number;
+  totalSteps: number;
+  isPlaying: boolean;
+}> = ({ theme, stepIdx, totalSteps, isPlaying }) => {
+  const phase = stepIdx % 4;
+  const activeStroke = '#38BDF8';
+  const dimStroke = '#475569';
+  const accentFill = '#0EA5E9';
+  const greenStroke = '#34D399';
+  const amberStroke = '#FBBF24';
+
+  const pulseClass = isPlaying ? 'animate-pulse' : '';
+
+  return (
+    <svg
+      key={`${theme}_${phase}`}
+      viewBox="0 0 640 280"
+      className="w-full h-full max-h-[290px] sm:max-h-[340px] select-none transition-opacity duration-500"
+      aria-hidden="true"
+    >
+      <defs>
+        <pattern id="vp_grid" width="32" height="32" patternUnits="userSpaceOnUse">
+          <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(148,163,184,0.12)" strokeWidth="1" />
+        </pattern>
+        <marker id="vp_arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#38BDF8" />
+        </marker>
+        <marker id="vp_arrow_green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#34D399" />
+        </marker>
+      </defs>
+
+      <rect width="640" height="280" fill="url(#vp_grid)" />
+
+      {/* Subtle corner stage tag */}
+      <foreignObject x="16" y="10" width="180" height="26">
+        <StageBadge stepIdx={stepIdx} total={totalSteps} />
+      </foreignObject>
+
+      {/* STRICT TEXTBOOK-SAFE: Cellular Division / Meiosis-Mitosis Schematic */}
+      {theme === 'bio_safe_cellular' && (
+        <g transform="translate(0, 12)">
+          <g opacity={phase === 0 ? 1 : 0.45} className="transition-opacity duration-500">
+            <circle cx="115" cy="135" r="52" fill="rgba(14,165,233,0.12)" stroke={phase === 0 ? activeStroke : dimStroke} strokeWidth={phase === 0 ? 3 : 2} />
+            <circle cx="115" cy="135" r="22" fill="rgba(52,211,153,0.18)" stroke={greenStroke} strokeWidth="2" className={phase === 0 ? pulseClass : ''} />
+            <text x="115" y="140" textAnchor="middle" fill="#E2E8F0" fontSize="14" fontWeight="bold">2n</text>
+            <text x="115" y="210" textAnchor="middle" fill="#CBD5E1" fontSize="12">Parent Cell</text>
+          </g>
+
+          <line x1="175" y1="135" x2="225" y2="135" stroke={phase >= 1 ? activeStroke : dimStroke} strokeWidth="2.5" markerEnd="url(#vp_arrow)" />
+
+          <g opacity={phase === 1 ? 1 : 0.45} className="transition-opacity duration-500">
+            <ellipse cx="305" cy="135" rx="68" ry="48" fill="rgba(251,191,36,0.1)" stroke={phase === 1 ? amberStroke : dimStroke} strokeWidth={phase === 1 ? 3 : 2} strokeDasharray="6 4" />
+            <circle cx="282" cy="135" r="15" fill="rgba(56,189,248,0.22)" stroke={activeStroke} strokeWidth="2" />
+            <circle cx="328" cy="135" r="15" fill="rgba(56,189,248,0.22)" stroke={activeStroke} strokeWidth="2" />
+            <text x="305" y="210" textAnchor="middle" fill="#CBD5E1" fontSize="12">Nuclear Division</text>
+          </g>
+
+          <line x1="382" y1="135" x2="432" y2="105" stroke={phase >= 2 ? activeStroke : dimStroke} strokeWidth="2.5" markerEnd="url(#vp_arrow)" />
+          <line x1="382" y1="135" x2="432" y2="165" stroke={phase >= 2 ? activeStroke : dimStroke} strokeWidth="2.5" markerEnd="url(#vp_arrow)" />
+
+          <g opacity={phase >= 2 ? 1 : 0.45} className="transition-opacity duration-500">
+            <circle cx="495" cy="88" r="34" fill="rgba(52,211,153,0.14)" stroke={phase === 2 || phase === 3 ? greenStroke : dimStroke} strokeWidth={phase >= 2 ? 3 : 2} className={phase === 3 ? pulseClass : ''} />
+            <text x="495" y="93" textAnchor="middle" fill="#E2E8F0" fontSize="13" fontWeight="bold">n / 2n</text>
+
+            <circle cx="495" cy="182" r="34" fill="rgba(52,211,153,0.14)" stroke={phase === 2 || phase === 3 ? greenStroke : dimStroke} strokeWidth={phase >= 2 ? 3 : 2} className={phase === 3 ? pulseClass : ''} />
+            <text x="495" y="187" textAnchor="middle" fill="#E2E8F0" fontSize="13" fontWeight="bold">n / 2n</text>
+
+            <text x="495" y="238" textAnchor="middle" fill="#CBD5E1" fontSize="12">Daughter Cells</text>
+          </g>
+        </g>
+      )}
+
+      {/* STRICT TEXTBOOK-SAFE: Botanical Flower Schematic */}
+      {theme === 'bio_safe_botanical' && (
+        <g transform="translate(0, 8)">
+          {/* Stem & base */}
+          <path d="M 320 245 L 320 185" stroke="#34D399" strokeWidth="6" strokeLinecap="round" />
+          {/* Petals */}
+          <ellipse cx="260" cy="135" rx="48" ry="22" transform="rotate(-25 260 135)" fill="rgba(56,189,248,0.14)" stroke={phase === 0 ? activeStroke : dimStroke} strokeWidth="2" />
+          <ellipse cx="380" cy="135" rx="48" ry="22" transform="rotate(25 380 135)" fill="rgba(56,189,248,0.14)" stroke={phase === 0 ? activeStroke : dimStroke} strokeWidth="2" />
+          {/* Ovary & Ovule */}
+          <ellipse cx="320" cy="168" rx="30" ry="26" fill="rgba(52,211,153,0.2)" stroke={phase === 3 ? greenStroke : dimStroke} strokeWidth={phase === 3 ? 3 : 2} />
+          <circle cx="320" cy="170" r="10" fill="rgba(251,191,36,0.35)" stroke={amberStroke} strokeWidth="2" className={phase === 3 ? pulseClass : ''} />
+          {/* Style & Stigma */}
+          <rect x="313" y="88" width="14" height="58" rx="6" fill="rgba(52,211,153,0.25)" stroke={greenStroke} strokeWidth="2" />
+          <ellipse cx="320" cy="84" rx="20" ry="10" fill="rgba(52,211,153,0.35)" stroke={phase === 2 ? activeStroke : greenStroke} strokeWidth={phase === 2 ? 3 : 2} />
+          {/* Stamens & Anthers */}
+          <path d="M 285 162 Q 258 118 250 92" fill="none" stroke="#94A3B8" strokeWidth="3" />
+          <ellipse cx="248" cy="86" rx="13" ry="8" fill="rgba(251,191,36,0.35)" stroke={phase === 1 ? amberStroke : '#94A3B8'} strokeWidth={phase === 1 ? 3 : 2} />
+          <path d="M 355 162 Q 382 118 390 92" fill="none" stroke="#94A3B8" strokeWidth="3" />
+          <ellipse cx="392" cy="86" rx="13" ry="8" fill="rgba(251,191,36,0.35)" stroke={phase === 1 ? amberStroke : '#94A3B8'} strokeWidth={phase === 1 ? 3 : 2} />
+          {/* Pollen transfer arc */}
+          <path d="M 258 76 Q 288 45 314 74" fill="none" stroke={phase >= 1 ? amberStroke : dimStroke} strokeWidth="2" strokeDasharray="5 4" markerEnd="url(#vp_arrow)" className={phase === 1 || phase === 2 ? pulseClass : ''} />
+          {/* Labels */}
+          <text x="200" y="80" textAnchor="end" fill={phase === 1 ? '#FDE68A' : '#CBD5E1'} fontSize="12" fontWeight="600">Anther (Pollen)</text>
+          <text x="415" y="65" textAnchor="start" fill={phase === 2 ? '#7DD3FC' : '#CBD5E1'} fontSize="12" fontWeight="600">Stigma</text>
+          <text x="415" y="170" textAnchor="start" fill={phase === 3 ? '#6EE7B7' : '#CBD5E1'} fontSize="12" fontWeight="600">Ovary &amp; Ovule</text>
+          <text x="320" y="262" textAnchor="middle" fill="#94A3B8" fontSize="11">Botanical Textbook Schematic</text>
+        </g>
+      )}
+
+      {/* STRICT TEXTBOOK-SAFE: Biological Process Flowchart */}
+      {theme === 'bio_flowchart' && (
+        <g transform="translate(0, 12)">
+          {[
+            { x: 35, label: 'STEP 01', title: 'Origin / Cell', color: activeStroke },
+            { x: 185, label: 'STEP 02', title: 'Process', color: amberStroke },
+            { x: 335, label: 'STEP 03', title: 'Formation', color: greenStroke },
+            { x: 485, label: 'STEP 04', title: 'Development', color: activeStroke },
+          ].map((box, i) => {
+            const active = i === phase;
+            return (
+              <g key={box.label} opacity={active ? 1 : 0.48} className="transition-opacity duration-500">
+                <rect
+                  x={box.x}
+                  y={90}
+                  width="120"
+                  height="92"
+                  rx="14"
+                  fill={active ? 'rgba(14,165,233,0.18)' : 'rgba(30,41,59,0.7)'}
+                  stroke={active ? box.color : dimStroke}
+                  strokeWidth={active ? 3 : 1.5}
+                />
+                <text x={box.x + 60} y={122} textAnchor="middle" fill={box.color} fontSize="11" fontWeight="700">
+                  {box.label}
+                </text>
+                <text x={box.x + 60} y={148} textAnchor="middle" fill="#F8FAFC" fontSize="13" fontWeight="600">
+                  {box.title}
+                </text>
+                {i < 3 && (
+                  <line
+                    x1={box.x + 122}
+                    y1={136}
+                    x2={box.x + 148}
+                    y2={136}
+                    stroke={i <= phase ? activeStroke : dimStroke}
+                    strokeWidth="2.5"
+                    markerEnd="url(#vp_arrow)"
+                  />
+                )}
+              </g>
+            );
+          })}
+          <text x="320" y="232" textAnchor="middle" fill="#94A3B8" fontSize="12">
+            School-Appropriate Schematic Process Flow
+          </text>
+        </g>
+      )}
+
+      {/* Biology: Cell Organelles */}
+      {theme === 'bio_cell' && (
+        <g transform="translate(0, 6)">
+          <ellipse cx="320" cy="142" rx="185" ry="96" fill="rgba(52,211,153,0.08)" stroke={phase === 0 ? greenStroke : dimStroke} strokeWidth={phase === 0 ? 3.5 : 2} />
+          <circle cx="305" cy="136" r="42" fill="rgba(56,189,248,0.18)" stroke={phase === 1 ? activeStroke : dimStroke} strokeWidth={phase === 1 ? 3 : 2} className={phase === 1 ? pulseClass : ''} />
+          <circle cx="305" cy="136" r="14" fill="rgba(251,191,36,0.35)" stroke={amberStroke} strokeWidth="2" />
+          {/* Mitochondria */}
+          <ellipse cx="425" cy="115" rx="34" ry="17" transform="rotate(-18 425 115)" fill="rgba(251,191,36,0.16)" stroke={phase === 2 ? amberStroke : dimStroke} strokeWidth={phase === 2 ? 3 : 2} />
+          {/* Vacuole */}
+          <ellipse cx="205" cy="162" rx="36" ry="26" fill="rgba(56,189,248,0.12)" stroke={phase === 3 ? activeStroke : dimStroke} strokeWidth={phase === 3 ? 3 : 2} />
+          <text x="305" y="140" textAnchor="middle" fill="#F8FAFC" fontSize="12" fontWeight="bold">Nucleus</text>
+          <text x="425" y="84" textAnchor="middle" fill={phase === 2 ? '#FDE68A' : '#CBD5E1'} fontSize="12">Mitochondria</text>
+          <text x="205" y="210" textAnchor="middle" fill={phase === 3 ? '#7DD3FC' : '#CBD5E1'} fontSize="12">Vacuole / Cytoplasm</text>
+          <text x="320" y="262" textAnchor="middle" fill="#94A3B8" fontSize="11">Cell Membrane &amp; Organelles</text>
+        </g>
+      )}
+
+      {/* Biology: Photosynthesis */}
+      {theme === 'bio_photosynthesis' && (
+        <g transform="translate(0, 10)">
+          <circle cx="105" cy="70" r="28" fill="rgba(251,191,36,0.28)" stroke={amberStroke} strokeWidth="2.5" className={phase === 0 ? pulseClass : ''} />
+          <text x="105" y="75" textAnchor="middle" fill="#FEF08A" fontSize="12" fontWeight="700">Sunlight</text>
+          <line x1="138" y1="88" x2="215" y2="122" stroke={phase >= 0 ? amberStroke : dimStroke} strokeWidth="2.5" markerEnd="url(#vp_arrow)" />
+          <rect x="220" y="92" width="180" height="96" rx="18" fill="rgba(52,211,153,0.16)" stroke={phase === 1 || phase === 2 ? greenStroke : dimStroke} strokeWidth={phase === 1 || phase === 2 ? 3 : 2} />
+          <text x="310" y="132" textAnchor="middle" fill="#ECFDF5" fontSize="15" fontWeight="bold">Chloroplast</text>
+          <text x="310" y="156" textAnchor="middle" fill="#A7F3D0" fontSize="12">6CO₂ + 6H₂O</text>
+          <line x1="100" y1="185" x2="214" y2="155" stroke={phase >= 1 ? activeStroke : dimStroke} strokeWidth="2.5" markerEnd="url(#vp_arrow)" />
+          <text x="90" y="205" textAnchor="middle" fill="#CBD5E1" fontSize="12">CO₂ + H₂O</text>
+          <line x1="406" y1="140" x2="472" y2="140" stroke={phase >= 2 ? greenStroke : dimStroke} strokeWidth="2.5" markerEnd="url(#vp_arrow_green)" />
+          <rect x="478" y="100" width="130" height="80" rx="14" fill="rgba(14,165,233,0.18)" stroke={phase === 3 ? activeStroke : dimStroke} strokeWidth={phase === 3 ? 3 : 2} />
+          <text x="543" y="136" textAnchor="middle" fill="#F8FAFC" fontSize="14" fontWeight="bold">C₆H₁₂O₆</text>
+          <text x="543" y="158" textAnchor="middle" fill="#7DD3FC" fontSize="12">Glucose + O₂</text>
+        </g>
+      )}
+
+      {/* Physics: Optics */}
+      {theme === 'physics_optics' && (
+        <g transform="translate(0, 8)">
+          <line x1="70" y1="140" x2="570" y2="140" stroke="rgba(148,163,184,0.4)" strokeWidth="1.5" strokeDasharray="6 4" />
+          <ellipse cx="320" cy="140" rx="14" ry="86" fill="rgba(56,189,248,0.18)" stroke={activeStroke} strokeWidth="2.5" />
+          <line x1="85" y1="92" x2="318" y2="92" stroke={phase === 0 ? amberStroke : activeStroke} strokeWidth={phase === 0 ? 3.5 : 2} markerEnd="url(#vp_arrow)" />
+          <line x1="322" y1="92" x2="530" y2="178" stroke={phase >= 1 ? greenStroke : dimStroke} strokeWidth={phase >= 1 ? 3 : 2} markerEnd="url(#vp_arrow_green)" />
+          <line x1="85" y1="140" x2="530" y2="140" stroke={phase === 2 ? activeStroke : dimStroke} strokeWidth="2" />
+          <circle cx="442" cy="140" r="6" fill={amberStroke} className={phase === 3 ? pulseClass : ''} />
+          <text x="442" y="122" textAnchor="middle" fill="#FDE68A" fontSize="12" fontWeight="bold">F (Focus)</text>
+          <text x="320" y="250" textAnchor="middle" fill="#CBD5E1" fontSize="12">Optical Axis · Refraction &amp; Ray Path</text>
+        </g>
+      )}
+
+      {/* Physics: Circuit */}
+      {theme === 'physics_circuit' && (
+        <g transform="translate(0, 10)">
+          <rect x="130" y="65" width="380" height="150" rx="14" fill="none" stroke={phase >= 0 ? activeStroke : dimStroke} strokeWidth="3" />
+          <rect x="270" y="45" width="100" height="40" rx="8" fill="#0F172A" stroke={phase === 1 ? amberStroke : activeStroke} strokeWidth="2.5" />
+          <text x="320" y="70" textAnchor="middle" fill="#FDE68A" fontSize="13" fontWeight="bold">R (Ohm)</text>
+          <rect x="285" y="195" width="70" height="40" rx="8" fill="#0F172A" stroke={phase === 0 ? greenStroke : activeStroke} strokeWidth="2.5" />
+          <text x="320" y="220" textAnchor="middle" fill="#6EE7B7" fontSize="13" fontWeight="bold">V (+ / −)</text>
+          <circle cx="130" cy="140" r="10" fill={accentFill} className={isPlaying ? pulseClass : ''} />
+          <circle cx="510" cy="140" r="10" fill={greenStroke} className={isPlaying ? pulseClass : ''} />
+          <text x="320" y="146" textAnchor="middle" fill="#F8FAFC" fontSize="18" fontWeight="bold">V = I × R</text>
+        </g>
+      )}
+
+      {/* Physics: Wave */}
+      {theme === 'physics_wave' && (
+        <g transform="translate(0, 12)">
+          <line x1="60" y1="138" x2="580" y2="138" stroke="rgba(148,163,184,0.45)" strokeWidth="1.5" />
+          <path
+            d="M 60 138 Q 115 48 170 138 T 280 138 T 390 138 T 500 138 T 580 138"
+            fill="none"
+            stroke={activeStroke}
+            strokeWidth="4"
+            strokeLinecap="round"
+            className={isPlaying ? pulseClass : ''}
+          />
+          <line x1="115" y1="138" x2="115" y2="93" stroke={amberStroke} strokeWidth="2" strokeDasharray="4 3" />
+          <text x="115" y="72" textAnchor="middle" fill="#FDE68A" fontSize="12" fontWeight="bold">Amplitude (A)</text>
+          <line x1="115" y1="210" x2="335" y2="210" stroke={greenStroke} strokeWidth="2.5" markerStart="url(#vp_arrow_green)" markerEnd="url(#vp_arrow_green)" />
+          <text x="225" y="232" textAnchor="middle" fill="#6EE7B7" fontSize="12" fontWeight="bold">Wavelength (λ)</text>
+        </g>
+      )}
+
+      {/* Physics: Mechanics / Force */}
+      {theme === 'physics_mechanics' && (
+        <g transform="translate(0, 10)">
+          <line x1="70" y1="205" x2="570" y2="205" stroke="#64748B" strokeWidth="3" />
+          <rect
+            x={210 + phase * 30}
+            y="125"
+            width="110"
+            height="80"
+            rx="12"
+            fill="rgba(14,165,233,0.22)"
+            stroke={activeStroke}
+            strokeWidth="3"
+            className="transition-all duration-700"
+          />
+          <text x={265 + phase * 30} y="170" textAnchor="middle" fill="#F8FAFC" fontSize="16" fontWeight="bold">m</text>
+          <line x1={325 + phase * 30} y1="165" x2={445 + phase * 30} y2="165" stroke={amberStroke} strokeWidth="4" markerEnd="url(#vp_arrow)" />
+          <text x={390 + phase * 30} y="148" textAnchor="middle" fill="#FDE68A" fontSize="14" fontWeight="bold">F = m·a</text>
+          <line x1={205 + phase * 30} y1="190" x2={130 + phase * 30} y2="190" stroke={greenStroke} strokeWidth="2.5" markerEnd="url(#vp_arrow_green)" />
+          <text x="140" y="175" textAnchor="middle" fill="#6EE7B7" fontSize="12">Friction</text>
+          <text x="320" y="242" textAnchor="middle" fill="#CBD5E1" fontSize="12">Force · Mass · Acceleration Diagram</text>
+        </g>
+      )}
+
+      {/* Chemistry: Atom */}
+      {theme === 'chemistry_atom' && (
+        <g transform="translate(320, 142)">
+          <circle r="24" fill="rgba(251,191,36,0.32)" stroke={amberStroke} strokeWidth="2.5" className={phase === 0 ? pulseClass : ''} />
+          <text y="5" textAnchor="middle" fill="#FEF08A" fontSize="12" fontWeight="bold">p⁺ n⁰</text>
+          <circle r="58" fill="none" stroke={phase === 1 ? activeStroke : dimStroke} strokeWidth={phase === 1 ? 2.5 : 1.5} strokeDasharray="5 4" />
+          <circle r="94" fill="none" stroke={phase === 2 ? greenStroke : dimStroke} strokeWidth={phase === 2 ? 2.5 : 1.5} />
+          <circle cx="58" cy="0" r="8" fill={activeStroke} className={isPlaying ? pulseClass : ''} />
+          <circle cx="-58" cy="0" r="8" fill={activeStroke} />
+          <circle cx="0" cy="-94" r="8" fill={greenStroke} className={isPlaying ? pulseClass : ''} />
+          <circle cx="88" cy="34" r="8" fill={greenStroke} />
+          <circle cx="-88" cy="34" r="8" fill={greenStroke} />
+          <text x="145" y="-56" fill="#CBD5E1" fontSize="12">Electron Shells (K, L, M)</text>
+        </g>
+      )}
+
+      {/* Chemistry: Reaction Flow */}
+      {theme === 'chemistry_reaction' && (
+        <g transform="translate(0, 14)">
+          <rect x="48" y="96" width="160" height="84" rx="14" fill="rgba(56,189,248,0.16)" stroke={phase === 0 ? activeStroke : dimStroke} strokeWidth={phase === 0 ? 3 : 2} />
+          <text x="128" y="132" textAnchor="middle" fill="#F8FAFC" fontSize="14" fontWeight="bold">Reactants</text>
+          <text x="128" y="156" textAnchor="middle" fill="#7DD3FC" fontSize="12">A + B</text>
+
+          <line x1="214" y1="138" x2="262" y2="138" stroke={phase >= 1 ? amberStroke : dimStroke} strokeWidth="3" markerEnd="url(#vp_arrow)" />
+
+          <circle cx="320" cy="138" r="46" fill="rgba(251,191,36,0.18)" stroke={phase === 1 || phase === 2 ? amberStroke : dimStroke} strokeWidth={phase === 1 || phase === 2 ? 3 : 2} className={phase === 1 ? pulseClass : ''} />
+          <text x="320" y="135" textAnchor="middle" fill="#FEF08A" fontSize="12" fontWeight="bold">Energy /</text>
+          <text x="320" y="153" textAnchor="middle" fill="#FEF08A" fontSize="12" fontWeight="bold">Bonds</text>
+
+          <line x1="372" y1="138" x2="420" y2="138" stroke={phase >= 2 ? greenStroke : dimStroke} strokeWidth="3" markerEnd="url(#vp_arrow_green)" />
+
+          <rect x="428" y="96" width="160" height="84" rx="14" fill="rgba(52,211,153,0.16)" stroke={phase === 3 ? greenStroke : dimStroke} strokeWidth={phase === 3 ? 3 : 2} />
+          <text x="508" y="132" textAnchor="middle" fill="#F8FAFC" fontSize="14" fontWeight="bold">Products</text>
+          <text x="508" y="156" textAnchor="middle" fill="#6EE7B7" fontSize="12">AB + Heat</text>
+        </g>
+      )}
+
+      {/* Math: Geometry */}
+      {theme === 'math_geometry' && (
+        <g transform="translate(0, 10)">
+          <polygon points="180,210 180,75 430,210" fill="rgba(56,189,248,0.14)" stroke={activeStroke} strokeWidth="3" strokeLinejoin="round" />
+          <rect x="180" y="186" width="24" height="24" fill="none" stroke={amberStroke} strokeWidth="2.5" />
+          <text x="155" y="148" textAnchor="end" fill={phase === 0 ? '#7DD3FC' : '#CBD5E1'} fontSize="16" fontWeight="bold">a</text>
+          <text x="305" y="236" textAnchor="middle" fill={phase === 1 ? '#6EE7B7' : '#CBD5E1'} fontSize="16" fontWeight="bold">b</text>
+          <text x="320" y="128" textAnchor="middle" fill={phase >= 2 ? '#FDE68A' : '#CBD5E1'} fontSize="16" fontWeight="bold">c</text>
+          <text x="495" y="125" textAnchor="middle" fill="#F8FAFC" fontSize="18" fontWeight="bold">a² + b² = c²</text>
+        </g>
+      )}
+
+      {/* Math: Coordinate Graph */}
+      {theme === 'math_graph' && (
+        <g transform="translate(0, 10)">
+          <line x1="120" y1="215" x2="520" y2="215" stroke="#94A3B8" strokeWidth="2" markerEnd="url(#vp_arrow)" />
+          <line x1="170" y1="235" x2="170" y2="48" stroke="#94A3B8" strokeWidth="2" markerEnd="url(#vp_arrow)" />
+          <path d="M 190 205 Q 320 185 450 65" fill="none" stroke={activeStroke} strokeWidth="3.5" strokeLinecap="round" />
+          <line x1="170" y1="190" x2="465" y2="85" stroke={amberStroke} strokeWidth="2" strokeDasharray="5 4" />
+          <circle cx={220 + phase * 65} cy={195 - phase * 32} r="8" fill={greenStroke} className={isPlaying ? pulseClass : ''} />
+          <text x="530" y="220" fill="#CBD5E1" fontSize="13">x</text>
+          <text x="170" y="38" textAnchor="middle" fill="#CBD5E1" fontSize="13">y</text>
+          <text x="435" y="185" fill="#7DD3FC" fontSize="13" fontWeight="600">f(x) = y</text>
+        </g>
+      )}
+
+      {/* Geography: Monsoon Cycle */}
+      {theme === 'geo_monsoon' && (
+        <g transform="translate(0, 10)">
+          <rect x="60" y="188" width="240" height="44" rx="8" fill="rgba(14,165,233,0.28)" stroke={activeStroke} strokeWidth="2" />
+          <text x="180" y="215" textAnchor="middle" fill="#E0F2FE" fontSize="13" fontWeight="600">Ocean (High Pressure)</text>
+          <polygon points="320,188 450,95 570,188" fill="rgba(52,211,153,0.2)" stroke={greenStroke} strokeWidth="2.5" />
+          <text x="455" y="215" textAnchor="middle" fill="#D1FAE5" fontSize="13" fontWeight="600">Land / Mountain</text>
+          <path d="M 150 175 Q 250 115 390 102" fill="none" stroke={phase >= 0 ? activeStroke : dimStroke} strokeWidth="3" markerEnd="url(#vp_arrow)" className={phase === 0 || phase === 1 ? pulseClass : ''} />
+          <ellipse cx="415" cy="70" rx="52" ry="20" fill="rgba(226,232,240,0.28)" stroke="#E2E8F0" strokeWidth="1.5" />
+          <line x1="400" y1="95" x2="392" y2="128" stroke={activeStroke} strokeWidth="2" strokeDasharray="4 3" />
+          <line x1="422" y1="95" x2="414" y2="132" stroke={activeStroke} strokeWidth="2" strokeDasharray="4 3" />
+          <line x1="444" y1="95" x2="436" y2="126" stroke={activeStroke} strokeWidth="2" strokeDasharray="4 3" />
+        </g>
+      )}
+
+      {/* Geography: Earth Layers */}
+      {theme === 'geo_layers' && (
+        <g transform="translate(320, 145)">
+          <circle r="102" fill="rgba(52,211,153,0.16)" stroke={phase === 0 ? greenStroke : dimStroke} strokeWidth={phase === 0 ? 3 : 2} />
+          <circle r="76" fill="rgba(251,191,36,0.18)" stroke={phase === 1 ? amberStroke : dimStroke} strokeWidth={phase === 1 ? 3 : 2} />
+          <circle r="48" fill="rgba(248,113,113,0.22)" stroke={phase === 2 ? '#F87171' : dimStroke} strokeWidth={phase === 2 ? 3 : 2} />
+          <circle r="24" fill="rgba(254,240,138,0.4)" stroke={phase === 3 ? '#FEF08A' : dimStroke} strokeWidth={phase === 3 ? 3 : 2} className={phase === 3 ? pulseClass : ''} />
+          <text x="128" y="-60" fill="#CBD5E1" fontSize="12">Crust / Atmosphere</text>
+          <text x="128" y="-20" fill="#FDE68A" fontSize="12">Mantle / Stratosphere</text>
+          <text x="128" y="20" fill="#FCA5A5" fontSize="12">Outer Core</text>
+          <text x="128" y="56" fill="#FEF08A" fontSize="12">Inner Core</text>
+        </g>
+      )}
+
+      {/* Geography: Relief / River Profile */}
+      {theme === 'geo_relief' && (
+        <g transform="translate(0, 12)">
+          <polygon points="60,210 170,76 260,210" fill="rgba(148,163,184,0.2)" stroke={phase === 0 ? '#E2E8F0' : dimStroke} strokeWidth={phase === 0 ? 3 : 2} />
+          <polygon points="150,100 170,76 190,100" fill="#F8FAFC" />
+          <path d="M 190 120 Q 250 180 340 185 T 560 198" fill="none" stroke={activeStroke} strokeWidth="4" strokeLinecap="round" markerEnd="url(#vp_arrow)" />
+          <text x="165" y="234" textAnchor="middle" fill="#CBD5E1" fontSize="12">Mountain Source (▲)</text>
+          <text x="360" y="234" textAnchor="middle" fill="#7DD3FC" fontSize="12">River Course (~~~→)</text>
+          <text x="530" y="234" textAnchor="middle" fill="#6EE7B7" fontSize="12">Delta / Sea</text>
+        </g>
+      )}
+    </svg>
+  );
+};
+
+export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
+  question,
+  subject,
+  steps,
+  languageCode,
+  languageNativeLabel,
+  dir = 'ltr',
+  activeLineIdx,
+  visibleCount,
+  isPlaying,
+  isPaused,
+  isBuffering,
+  hasFinished,
+  audioNotice,
+  onPlay,
+  onPause,
+  onReplay,
+  onJumpToLine,
+  onCloseVideo,
+}) => {
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const playerContainerRef = useRef<HTMLDivElement | null>(null);
+  const labels = getVideoLabels(languageCode);
+
+  const { theme, isSafeSchematic } = useMemo(
+    () => pickDiagramTheme(subject, question, steps),
+    [subject, question, steps],
+  );
+
+  const safeTotal = Math.max(1, steps.length);
+  const displayIdx =
+    activeLineIdx >= 0 && activeLineIdx < steps.length
+      ? activeLineIdx
+      : hasFinished
+        ? steps.length - 1
+        : Math.max(0, Math.min(steps.length - 1, visibleCount - 1));
+  const currentLineText = steps[displayIdx] || question;
+  const progressPct = hasFinished
+    ? 100
+    : isPlaying || isPaused || visibleCount > 0
+      ? Math.round(((displayIdx + 1) / safeTotal) * 100)
+      : 0;
+
+  const hasStartedOnce = isPlaying || isPaused || hasFinished || visibleCount > 0;
+
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isFullscreen) {
+        setIsFullscreen(false);
+      }
+    };
+    const handleFsChange = () => {
+      if (!document.fullscreenElement && isFullscreen) {
+        // Keep CSS fullscreen consistent when native fullscreen exits via browser button
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      document.removeEventListener('fullscreenchange', handleFsChange);
+    };
+  }, [isFullscreen]);
+
+  const toggleFullscreen = () => {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    // Attempt native Fullscreen API gracefully; CSS fixed inset-0 ensures it always works inside APK/WebView/iframes
+    try {
+      if (next && playerContainerRef.current?.requestFullscreen) {
+        playerContainerRef.current.requestFullscreen().catch(() => {});
+      } else if (!next && document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch {
+      // Fallback CSS fullscreen already active
+    }
+  };
+
+  return (
+    <div
+      ref={playerContainerRef}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 bg-slate-950 flex flex-col justify-between p-4 sm:p-6 overflow-y-auto'
+          : 'rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 shadow-sm'
+      }
+    >
+      {/* Top Player Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-slate-900/90 border-b border-slate-800">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-7 h-7 rounded-lg bg-[#1D4ED8] text-white flex items-center justify-center shrink-0">
+            <Video className="w-4 h-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-semibold text-white truncate">
+              {labels.videoLesson} · {languageNativeLabel}
+            </p>
+            <p className="text-[11px] text-slate-400 truncate">
+              {labels.continuous}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isSafeSchematic && (
+            <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-medium">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{labels.textbookDiagram}</span>
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? labels.exitFullscreen : labels.fullscreen}
+            title={isFullscreen ? labels.exitFullscreen : labels.fullscreen}
+            className="min-h-[36px] min-w-[36px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors"
+          >
+            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            <span className="hidden sm:inline">
+              {isFullscreen ? labels.exitFullscreen : labels.fullscreen}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (isFullscreen) {
+                try {
+                  if (document.fullscreenElement && document.exitFullscreen) {
+                    document.exitFullscreen().catch(() => {});
+                  }
+                } catch {
+                  // Ignore
+                }
+                setIsFullscreen(false);
+              }
+              onCloseVideo();
+            }}
+            aria-label={labels.hideVideo}
+            title={labels.hideVideo}
+            className="min-h-[36px] px-2.5 rounded-lg bg-slate-800 hover:bg-red-900/60 text-slate-200 hover:text-red-200 inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors"
+          >
+            {isFullscreen ? <X className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
+            <span className="hidden sm:inline">{labels.hideVideo}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Animated Stage + Subtitles */}
+      <div className={`relative flex flex-col justify-center ${isFullscreen ? 'flex-1 min-h-0' : ''}`}>
+        <div
+          className={`relative w-full bg-gradient-to-b from-slate-900 to-slate-950 flex items-center justify-center px-2 sm:px-4 ${
+            isFullscreen ? 'flex-1 min-h-[260px]' : 'aspect-[16/9] max-h-[320px]'
+          }`}
+        >
+          <AnimatedDiagramCanvas
+            theme={theme}
+            stepIdx={displayIdx}
+            totalSteps={safeTotal}
+            isPlaying={isPlaying}
+          />
+
+          {/* Overlay Play Trigger before first start */}
+          {!hasStartedOnce && (
+            <button
+              type="button"
+              onClick={onPlay}
+              className="absolute inset-0 bg-slate-950/55 hover:bg-slate-950/45 transition-colors flex flex-col items-center justify-center gap-3 text-white p-4 text-center cursor-pointer"
+            >
+              <span className="w-16 h-16 rounded-full bg-[#1D4ED8] shadow-xl ring-4 ring-white/25 flex items-center justify-center">
+                <Play className="w-8 h-8 fill-white ml-1" />
+              </span>
+              <span className="text-sm sm:text-base font-bold max-w-md leading-snug">
+                {labels.tapToStart}
+              </span>
+              <span className="text-xs text-slate-300">{labels.autoFlowNote}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Live Subtitle Strip (Always visible in normal & fullscreen modes) */}
+        <div
+          dir={dir}
+          className="px-4 sm:px-6 py-3.5 bg-slate-900/95 border-t border-slate-800 space-y-1.5"
+        >
+          <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-sky-300">
+            <span className="inline-flex items-center gap-1.5">
+              <Volume2 className={`w-3.5 h-3.5 ${isPlaying ? 'animate-pulse' : ''}`} />
+              <span>
+                {isBuffering
+                  ? labels.preparingVoice
+                  : hasFinished
+                    ? labels.completed
+                    : labels.lineOf(displayIdx + 1, safeTotal)}
+              </span>
+            </span>
+            {audioNotice && <span className="text-amber-300 truncate">{audioNotice}</span>}
+          </div>
+          <p className={`${isFullscreen ? 'text-base sm:text-xl' : 'text-sm sm:text-[15px]'} text-white font-medium leading-relaxed`}>
+            {currentLineText}
+          </p>
+        </div>
+      </div>
+
+      {/* Continuous Progress Scrubber & Controls */}
+      <div className="px-4 py-3 bg-slate-950 border-t border-slate-800 space-y-2.5">
+        <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div
+            className="h-full bg-[#38BDF8] transition-all duration-500 ease-out"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            {isPlaying ? (
+              <button
+                type="button"
+                onClick={onPause}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-white text-slate-950 text-xs sm:text-sm font-semibold hover:bg-slate-200 transition-colors cursor-pointer"
+              >
+                {isBuffering ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Pause className="w-4 h-4" />
+                )}
+                <span>{labels.pause}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onPlay}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold hover:bg-[#2563EB] transition-colors cursor-pointer"
+              >
+                <Play className="w-4 h-4" />
+                <span>{isPaused ? labels.resume : labels.playVideo}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onReplay}
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-medium hover:bg-slate-700 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{labels.replay}</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={displayIdx <= 0}
+              onClick={() => onJumpToLine(Math.max(0, displayIdx - 1))}
+              aria-label={labels.prev}
+              className="min-h-[36px] px-2.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35 inline-flex items-center gap-1 text-xs font-medium cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">{labels.prev}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={displayIdx >= steps.length - 1}
+              onClick={() => onJumpToLine(Math.min(steps.length - 1, displayIdx + 1))}
+              aria-label={labels.next}
+              className="min-h-[36px] px-2.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35 inline-flex items-center gap-1 text-xs font-medium cursor-pointer"
+            >
+              <span className="hidden sm:inline">{labels.next}</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

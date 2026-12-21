@@ -468,7 +468,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
-  const resetToTab = useCallback((screen: 'home' | 'map_pointing' | 'history' | 'profile' | 'admin') => {
+  const resetToTab = useCallback((screen: 'home' | 'history' | 'profile' | 'admin') => {
     stopAllSpeech();
     if (screen === 'home') {
       setRouteStack([INITIAL_ROUTE]);
@@ -958,13 +958,6 @@ export default function App() {
             onSelectLevel={handleSelectLevel}
             onOpenMyTrack={handleOpenMyTrack}
             onOpenHistory={() => resetToTab('history')}
-            onOpenMapPointing={() =>
-              pushRoute({
-                screen: 'map_pointing',
-                selectedTrack: profile.academicLevel,
-                selectedMapSubject: 'Geography',
-              })
-            }
           />
         )}
 

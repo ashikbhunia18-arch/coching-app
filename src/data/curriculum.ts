@@ -41,6 +41,36 @@ export function isHistorySubject(subject: string): boolean {
   return s.includes('history') || s.includes('ইতিহাস') || s.includes('इतिहास');
 }
 
+export function isVideoPlayerEligibleSubject(subject: string): boolean {
+  const s = (subject || '').toLowerCase();
+  if (
+    s.includes('bengali') ||
+    s.includes('bangla') ||
+    s.includes('বাংলা') ||
+    s.includes('english') ||
+    s.includes('sanskrit') ||
+    s.includes('সংস্কৃত') ||
+    s.includes('संस्कृत') ||
+    s.includes('history') ||
+    s.includes('ইতিহাস') ||
+    s.includes('इतिहास')
+  ) {
+    return false;
+  }
+  return (
+    s.includes('physics') ||
+    s.includes('physical science') ||
+    s.includes('chemistry') ||
+    s.includes('biology') ||
+    s.includes('biological') ||
+    s.includes('life science') ||
+    s.includes('math') ||
+    s.includes('geography') ||
+    s.includes('ভূগোল') ||
+    s.includes('भूगोल')
+  );
+}
+
 export function getEffectiveLanguageCode(subject: string, selectedLangCode: string): string {
   if (isBengaliSubject(subject)) return 'bn';
   if (isEnglishSubject(subject)) return 'en';

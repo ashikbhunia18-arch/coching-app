@@ -7,6 +7,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Video,
   Volume2,
 } from 'lucide-react';
 import {
@@ -14,6 +15,7 @@ import {
   getLanguageByCode,
   isBengaliSubject,
   isEnglishSubject,
+  isVideoPlayerEligibleSubject,
 } from '../data/curriculum';
 import { getLocalizedSubjectName } from '../data/subjectUiText';
 import { getAppStrings } from '../lib/i18n';
@@ -23,6 +25,7 @@ import {
   speakStepsQueued,
   stopAllSpeech,
 } from '../lib/speech';
+import { SolutionVideoPlayer } from './SolutionVideoPlayer';
 
 interface SolutionPayload {
   question: string;
@@ -61,6 +64,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
   const [isBuffering, setIsBuffering] = useState(false);
   const [hasFinished, setHasFinished] = useState(false);
   const [audioNotice, setAudioNotice] = useState<string | null>(null);
+  const [videoEnabled, setVideoEnabled] = useState(true);
 
   const runTokenRef = useRef(0);
   const fallbackTimerRef = useRef<number | null>(null);
@@ -79,6 +83,15 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
   const langInfo = getLanguageByCode(effectiveLangCode);
   const t = getAppStrings(effectiveLangCode).solution;
   const displaySubject = solution ? getLocalizedSubjectName(solution.subject, effectiveLangCode) : '';
+  const showVideoEligible = Boolean(
+    solution && solution.steps.length > 0 && isVideoPlayerEligibleSubject(solution.subject),
+  );
+  const showVideoButtonLabel =
+    effectiveLangCode === 'bn'
+      ? 'ভিডিও ব্যাখ্যা চালু করুন'
+      : effectiveLangCode === 'hi'
+        ? 'वीडियो व्याख्या चालू करें'
+        : 'Show Video Explanation';
 
   const clearTimer = () => {
     if (fallbackTimerRef.current !== null) {
@@ -108,6 +121,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
     setActiveLineIdx(-1);
     setHasFinished(false);
     setAudioNotice(null);
+    setVideoEnabled(true);
     currentIdxRef.current = 0;
   }, [solution?.question, solution?.onlySolution, solution?.subject, langInfo.speechLang, stopNarration]);
 
@@ -404,101 +418,139 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
             </section>
           )}
 
-          {/* Part 2: Step-by-Step Instant Voice Explanation */}
+          {/* Part 2: Video Lesson (practical subjects only) + Step-by-Step Voice Explanation */}
           {activeTab === 'steps' && (
-            <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-100">
-                <div>
-                  <p className="text-xs font-medium text-[#1D4ED8]">
-                    {t.voiceHeading(langInfo.nativeLabel)}
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                    {isBuffering
-                      ? t.buffering
-                      : hasFinished
-                        ? t.completed(solution.steps.length)
-                        : t.lineOf(Math.min(Math.max(1, visibleCount), solution.steps.length), solution.steps.length)}
-                    {audioNotice ? ` · ${audioNotice}` : ''}
-                  </p>
-                </div>
+            <div className="space-y-5">
+              {showVideoEligible && videoEnabled && (
+                <SolutionVideoPlayer
+                  question={solution.question}
+                  subject={solution.subject}
+                  steps={solution.steps}
+                  languageCode={effectiveLangCode}
+                  languageNativeLabel={langInfo.nativeLabel}
+                  dir={langInfo.dir || 'ltr'}
+                  activeLineIdx={activeLineIdx}
+                  visibleCount={visibleCount}
+                  isPlaying={isPlaying}
+                  isPaused={isPaused}
+                  isBuffering={isBuffering}
+                  hasFinished={hasFinished}
+                  audioNotice={audioNotice}
+                  onPlay={handlePlayOrResume}
+                  onPause={handlePause}
+                  onReplay={handleReplay}
+                  onJumpToLine={(idx) => playFromLine(idx)}
+                  onCloseVideo={() => setVideoEnabled(false)}
+                />
+              )}
 
-                <div className="flex items-center gap-2">
-                  {isPlaying ? (
-                    <button
-                      type="button"
-                      onClick={handlePause}
-                      className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      {isBuffering ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Pause className="w-4 h-4" />
-                      )}
-                      <span>{t.pause}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handlePlayOrResume}
-                      className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] text-white text-sm font-medium hover:bg-[#1E40AF] transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <Play className="w-4 h-4" />
-                      <span>{isPaused ? t.resume : t.play}</span>
-                    </button>
-                  )}
-
+              {showVideoEligible && !videoEnabled && (
+                <div className="flex items-center justify-end">
                   <button
                     type="button"
-                    onClick={handleReplay}
-                    className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                    onClick={() => setVideoEnabled(true)}
+                    className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-sm font-medium hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>{t.replay}</span>
-                  </button>
-                </div>
-              </div>
-
-              <ol dir={langInfo.dir || 'ltr'} className="space-y-3">
-                {solution.steps.slice(0, Math.max(visibleCount, 1)).map((line, idx) => {
-                  const isCurrent = idx === activeLineIdx && isPlaying;
-                  return (
-                    <li
-                      key={idx}
-                      className={`animate-line-reveal flex items-start gap-3.5 p-4 rounded-xl border transition-colors ${
-                        isCurrent
-                          ? 'bg-[#EFF6FF] border-[#1D4ED8]/40 text-slate-900'
-                          : 'bg-slate-50/70 border-slate-200/80 text-slate-800'
-                      }`}
-                    >
-                      <span
-                        className={`font-mono text-xs font-semibold tabular-nums mt-0.5 shrink-0 ${
-                          isCurrent ? 'text-[#1D4ED8]' : 'text-slate-400'
-                        }`}
-                      >
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <p className="text-[15px] leading-relaxed flex-1">{line}</p>
-                    </li>
-                  );
-                })}
-              </ol>
-
-              {visibleCount < solution.steps.length && (
-                <div className="pt-2 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      stopNarration();
-                      setVisibleCount(solution.steps.length);
-                      setHasFinished(true);
-                    }}
-                    className="text-sm font-medium text-slate-600 hover:text-slate-900 underline underline-offset-4 cursor-pointer"
-                  >
-                    {t.showAllLines}
+                    <Video className="w-4 h-4 text-[#1D4ED8]" />
+                    <span>{showVideoButtonLabel}</span>
                   </button>
                 </div>
               )}
-            </section>
+
+              <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-100">
+                  <div>
+                    <p className="text-xs font-medium text-[#1D4ED8]">
+                      {t.voiceHeading(langInfo.nativeLabel)}
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                      {isBuffering
+                        ? t.buffering
+                        : hasFinished
+                          ? t.completed(solution.steps.length)
+                          : t.lineOf(Math.min(Math.max(1, visibleCount), solution.steps.length), solution.steps.length)}
+                      {audioNotice ? ` · ${audioNotice}` : ''}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {isPlaying ? (
+                      <button
+                        type="button"
+                        onClick={handlePause}
+                        className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        {isBuffering ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Pause className="w-4 h-4" />
+                        )}
+                        <span>{t.pause}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handlePlayOrResume}
+                        className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] text-white text-sm font-medium hover:bg-[#1E40AF] transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Play className="w-4 h-4" />
+                        <span>{isPaused ? t.resume : t.play}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleReplay}
+                      className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      <span>{t.replay}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <ol dir={langInfo.dir || 'ltr'} className="space-y-3">
+                  {solution.steps.slice(0, Math.max(visibleCount, 1)).map((line, idx) => {
+                    const isCurrent = idx === activeLineIdx && isPlaying;
+                    return (
+                      <li
+                        key={idx}
+                        className={`animate-line-reveal flex items-start gap-3.5 p-4 rounded-xl border transition-colors ${
+                          isCurrent
+                            ? 'bg-[#EFF6FF] border-[#1D4ED8]/40 text-slate-900'
+                            : 'bg-slate-50/70 border-slate-200/80 text-slate-800'
+                        }`}
+                      >
+                        <span
+                          className={`font-mono text-xs font-semibold tabular-nums mt-0.5 shrink-0 ${
+                            isCurrent ? 'text-[#1D4ED8]' : 'text-slate-400'
+                          }`}
+                        >
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <p className="text-[15px] leading-relaxed flex-1">{line}</p>
+                      </li>
+                    );
+                  })}
+                </ol>
+
+                {visibleCount < solution.steps.length && (
+                  <div className="pt-2 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopNarration();
+                        setVisibleCount(solution.steps.length);
+                        setHasFinished(true);
+                      }}
+                      className="text-sm font-medium text-slate-600 hover:text-slate-900 underline underline-offset-4 cursor-pointer"
+                    >
+                      {t.showAllLines}
+                    </button>
+                  </div>
+                )}
+              </section>
+            </div>
           )}
         </div>
       )}
