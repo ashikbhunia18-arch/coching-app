@@ -52,7 +52,11 @@ type DiagramTheme =
   | 'math_graph'
   | 'geo_monsoon'
   | 'geo_relief'
-  | 'geo_layers';
+  | 'geo_layers'
+  | 'concept_flowchart'
+  | 'econ_graph'
+  | 'cs_logic'
+  | 'bio_ecology';
 
 interface VideoLabels {
   videoLesson: string;
@@ -234,6 +238,50 @@ function pickDiagramTheme(subject: string, question: string, steps: string[]): {
       return { theme: 'bio_safe_cellular', isSafeSchematic: true };
     }
     return { theme: 'bio_flowchart', isSafeSchematic: true };
+  }
+
+  if (s.includes('econ') || s.includes('অর্থনীতি') || s.includes('अर्थशास्त्र') || s.includes('stat') || s.includes('পরিসংখ্যান') || s.includes('सांख्यिकी')) {
+    return { theme: 'econ_graph', isSafeSchematic: false };
+  }
+
+  if (s.includes('computer') || s.includes('কম্পিউটার') || s.includes('कंप्यूटर')) {
+    return { theme: 'cs_logic', isSafeSchematic: false };
+  }
+
+  if (
+    s.includes('nutrition') ||
+    s.includes('পুষ্টি') ||
+    s.includes('पोषण') ||
+    s.includes('environment') ||
+    s.includes('evs') ||
+    s.includes('পরিবেশ') ||
+    s.includes('पर्यावरण') ||
+    s.includes('biotech') ||
+    s.includes('জৈবপ্রযুক্তি')
+  ) {
+    return { theme: 'bio_ecology', isSafeSchematic: false };
+  }
+
+  if (
+    s.includes('political') ||
+    s.includes('রাষ্ট্রবিজ্ঞান') ||
+    s.includes('राजनीति') ||
+    s.includes('philosophy') ||
+    s.includes('দর্শন') ||
+    s.includes('दर्शन') ||
+    s.includes('education') ||
+    s.includes('শিক্ষাবিজ্ঞান') ||
+    s.includes('शिक्षा') ||
+    s.includes('sociology') ||
+    s.includes('সমাজবিদ্যা') ||
+    s.includes('समाजशास्त्र') ||
+    s.includes('psychology') ||
+    s.includes('মনোবিজ্ঞান') ||
+    s.includes('मनोविज्ञान') ||
+    s.includes('home management') ||
+    s.includes('গৃহ ব্যবস্থাপনা')
+  ) {
+    return { theme: 'concept_flowchart', isSafeSchematic: false };
   }
 
   if (s.includes('math') || s.includes('গণিত') || s.includes('गणित')) {
@@ -712,6 +760,125 @@ const AnimatedDiagramCanvas: React.FC<{
           <text x="165" y="234" textAnchor="middle" fill="#CBD5E1" fontSize="12">Mountain Source (▲)</text>
           <text x="360" y="234" textAnchor="middle" fill="#7DD3FC" fontSize="12">River Course (~~~→)</text>
           <text x="530" y="234" textAnchor="middle" fill="#6EE7B7" fontSize="12">Delta / Sea</text>
+        </g>
+      )}
+
+      {/* Arts / Humanities / Social Science: Concept Flowchart */}
+      {theme === 'concept_flowchart' && (
+        <g transform="translate(0, 14)">
+          {[
+            { x: 42, label: 'Concept', sub: 'Core Idea', color: activeStroke },
+            { x: 192, label: 'Theory', sub: 'Key Principle', color: amberStroke },
+            { x: 342, label: 'Analysis', sub: 'Cause & Effect', color: greenStroke },
+            { x: 492, label: 'Conclusion', sub: 'Summary', color: '#A78BFA' },
+          ].map((node, i) => {
+            const active = phase === i;
+            return (
+              <g key={node.label} opacity={active || i <= phase ? 1 : 0.45} className="transition-opacity duration-500">
+                <rect
+                  x={node.x}
+                  y="92"
+                  width="112"
+                  height="78"
+                  rx="12"
+                  fill="rgba(30,41,59,0.9)"
+                  stroke={active ? node.color : dimStroke}
+                  strokeWidth={active ? 3 : 2}
+                  className={active ? pulseClass : ''}
+                />
+                <text x={node.x + 56} y="125" textAnchor="middle" fill="#F8FAFC" fontSize="13" fontWeight="bold">
+                  {node.label}
+                </text>
+                <text x={node.x + 56} y="146" textAnchor="middle" fill="#94A3B8" fontSize="11">
+                  {node.sub}
+                </text>
+                {i < 3 && (
+                  <line
+                    x1={node.x + 114}
+                    y1="131"
+                    x2={node.x + 148}
+                    y2="131"
+                    stroke={i < phase ? node.color : dimStroke}
+                    strokeWidth="2.5"
+                    markerEnd="url(#vp_arrow)"
+                  />
+                )}
+              </g>
+            );
+          })}
+          <text x="320" y="212" textAnchor="middle" fill="#CBD5E1" fontSize="12">
+            Structured Framework &amp; Step-by-Step Analysis
+          </text>
+        </g>
+      )}
+
+      {/* Economics & Statistics: Supply/Demand & Distribution Graph */}
+      {theme === 'econ_graph' && (
+        <g transform="translate(0, 12)">
+          <line x1="120" y1="215" x2="540" y2="215" stroke="#CBD5E1" strokeWidth="2.5" markerEnd="url(#vp_arrow)" />
+          <line x1="120" y1="215" x2="120" y2="48" stroke="#CBD5E1" strokeWidth="2.5" markerEnd="url(#vp_arrow)" />
+          <line x1="150" y1="78" x2="490" y2="195" stroke={phase >= 0 ? activeStroke : dimStroke} strokeWidth={phase === 0 ? 4 : 3} />
+          <line x1="150" y1="195" x2="490" y2="78" stroke={phase >= 1 ? greenStroke : dimStroke} strokeWidth={phase === 1 ? 4 : 3} />
+          <circle cx="320" cy="136.5" r={phase >= 2 ? 9 : 6} fill={amberStroke} className={phase >= 2 ? pulseClass : ''} />
+          <line x1="320" y1="136.5" x2="320" y2="215" stroke={amberStroke} strokeWidth="2" strokeDasharray="5 4" />
+          <line x1="120" y1="136.5" x2="320" y2="136.5" stroke={amberStroke} strokeWidth="2" strokeDasharray="5 4" />
+          <text x="488" y="206" fill="#7DD3FC" fontSize="12" fontWeight="600">Demand / Curve A</text>
+          <text x="462" y="70" fill="#6EE7B7" fontSize="12" fontWeight="600">Supply / Curve B</text>
+          <text x="336" y="132" fill="#FDE68A" fontSize="12" fontWeight="bold">Equilibrium (E)</text>
+          <text x="320" y="236" textAnchor="middle" fill="#CBD5E1" fontSize="12">Quantity / Value (X)</text>
+          <text x="86" y="134" textAnchor="middle" fill="#CBD5E1" fontSize="12" transform="rotate(-90 86 134)">Price / Rate (Y)</text>
+        </g>
+      )}
+
+      {/* Computer Science: Input -> CPU/Logic -> Output */}
+      {theme === 'cs_logic' && (
+        <g transform="translate(0, 14)">
+          <rect x="60" y="96" width="120" height="72" rx="10" fill="rgba(14,165,233,0.16)" stroke={phase === 0 ? activeStroke : dimStroke} strokeWidth={phase === 0 ? 3 : 2} />
+          <text x="120" y="128" textAnchor="middle" fill="#E0F2FE" fontSize="13" fontWeight="bold">INPUT</text>
+          <text x="120" y="148" textAnchor="middle" fill="#7DD3FC" fontSize="11">Data / 1010</text>
+          <line x1="184" y1="132" x2="236" y2="132" stroke={phase >= 1 ? activeStroke : dimStroke} strokeWidth="2.5" markerEnd="url(#vp_arrow)" />
+          <rect x="242" y="78" width="156" height="108" rx="12" fill="rgba(251,191,36,0.14)" stroke={phase === 1 || phase === 2 ? amberStroke : dimStroke} strokeWidth={phase === 1 || phase === 2 ? 3 : 2} className={phase === 1 ? pulseClass : ''} />
+          <text x="320" y="114" textAnchor="middle" fill="#FEF3C7" fontSize="14" fontWeight="bold">CPU / LOGIC</text>
+          <text x="320" y="136" textAnchor="middle" fill="#FDE68A" fontSize="11">ALU · Control Unit</text>
+          <text x="320" y="158" textAnchor="middle" fill="#CBD5E1" fontSize="11">Algorithm Execution</text>
+          <line x1="402" y1="132" x2="454" y2="132" stroke={phase >= 3 ? greenStroke : dimStroke} strokeWidth="2.5" markerEnd="url(#vp_arrow_green)" />
+          <rect x="460" y="96" width="120" height="72" rx="10" fill="rgba(52,211,153,0.16)" stroke={phase === 3 ? greenStroke : dimStroke} strokeWidth={phase === 3 ? 3 : 2} className={phase === 3 ? pulseClass : ''} />
+          <text x="520" y="128" textAnchor="middle" fill="#D1FAE5" fontSize="13" fontWeight="bold">OUTPUT</text>
+          <text x="520" y="148" textAnchor="middle" fill="#6EE7B7" fontSize="11">Result / State</text>
+        </g>
+      )}
+
+      {/* Bio Science / Nutrition / EVS / Biotech: Ecosystem & Nutrient Cycle */}
+      {theme === 'bio_ecology' && (
+        <g transform="translate(320, 142)">
+          <circle r="78" fill="none" stroke="rgba(148,163,184,0.28)" strokeWidth="3" strokeDasharray="8 6" />
+          {[
+            { cx: 0, cy: -78, label: 'Energy', color: amberStroke },
+            { cx: 78, cy: 0, label: 'Producers', color: greenStroke },
+            { cx: 0, cy: 78, label: 'Metabolism', color: activeStroke },
+            { cx: -78, cy: 0, label: 'Recycle', color: '#A78BFA' },
+          ].map((node, i) => {
+            const active = phase === i;
+            return (
+              <g key={node.label}>
+                <circle
+                  cx={node.cx}
+                  cy={node.cy}
+                  r={active ? 32 : 26}
+                  fill="rgba(15,23,42,0.92)"
+                  stroke={active ? node.color : dimStroke}
+                  strokeWidth={active ? 3.5 : 2}
+                  className={active ? pulseClass : ''}
+                />
+                <text x={node.cx} y={node.cy + 4} textAnchor="middle" fill="#F8FAFC" fontSize="10.5" fontWeight="bold">
+                  {node.label}
+                </text>
+              </g>
+            );
+          })}
+          <text x="0" y="4" textAnchor="middle" fill="#CBD5E1" fontSize="11" fontWeight="600">
+            Balanced System
+          </text>
         </g>
       )}
     </svg>

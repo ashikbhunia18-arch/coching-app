@@ -53,27 +53,12 @@ export function isVideoPlayerEligibleSubject(subject: string): boolean {
     s.includes('संस्कृत') ||
     s.includes('history') ||
     s.includes('ইতিহাস') ||
-    s.includes('इतिहास') ||
-    s.includes('political') ||
-    s.includes('রাষ্ট্রবিজ্ঞান') ||
-    s.includes('राजनीति') ||
-    s.includes('education') ||
-    s.includes('শিক্ষাবিজ্ঞান') ||
-    s.includes('psychology') ||
-    s.includes('মনোবিজ্ঞান') ||
-    s.includes('sociology') ||
-    s.includes('সমাজবিদ্যা') ||
-    s.includes('computer') ||
-    s.includes('accountancy') ||
-    s.includes('costing') ||
-    s.includes('law') ||
-    s.includes('business') ||
-    s.includes('economics') ||
-    s.includes('philosophy')
+    s.includes('इतिहास')
   ) {
     return false;
   }
   return (
+    // Science / Pure Science / Bio Science
     s.includes('physics') ||
     s.includes('physical science') ||
     s.includes('পদার্থ') ||
@@ -89,15 +74,51 @@ export function isVideoPlayerEligibleSubject(subject: string): boolean {
     s.includes('জীববিজ্ঞান') ||
     s.includes('জীবন') ||
     s.includes('जीव') ||
+    s.includes('biotech') ||
+    s.includes('জৈবপ্রযুক্তি') ||
     s.includes('math') ||
     s.includes('গণিত') ||
     s.includes('गणित') ||
+    s.includes('science') ||
+    s.includes('বিজ্ঞান') ||
+    s.includes('विज्ञान') ||
+    s.includes('computer') ||
+    s.includes('কম্পিউটার') ||
+    s.includes('कंप्यूटर') ||
+    s.includes('stat') ||
+    s.includes('পরিসংখ্যান') ||
+    s.includes('सांख्यिकी') ||
+    s.includes('nutrition') ||
+    s.includes('পুষ্টি') ||
+    s.includes('पोषण') ||
+    s.includes('environment') ||
+    s.includes('evs') ||
+    s.includes('পরিবেশ') ||
+    s.includes('पर्यावरण') ||
+    s.includes('home management') ||
+    s.includes('গৃহ ব্যবস্থাপনা') ||
+    // Arts subjects (excluding History, Bengali, English, Sanskrit above)
     s.includes('geography') ||
     s.includes('ভূগোল') ||
     s.includes('भूगोल') ||
-    s === 'science' ||
-    s.includes('বিজ্ঞান') ||
-    s.includes('विज्ञान')
+    s.includes('political') ||
+    s.includes('রাষ্ট্রবিজ্ঞান') ||
+    s.includes('राजनीति') ||
+    s.includes('philosophy') ||
+    s.includes('দর্শন') ||
+    s.includes('दर्शन') ||
+    s.includes('education') ||
+    s.includes('শিক্ষাবিজ্ঞান') ||
+    s.includes('शिक्षा') ||
+    s.includes('sociology') ||
+    s.includes('সমাজবিদ্যা') ||
+    s.includes('समाजशास्त्र') ||
+    s.includes('economics') ||
+    s.includes('অর্থনীতি') ||
+    s.includes('अर्थशास्त्र') ||
+    s.includes('psychology') ||
+    s.includes('মনোবিজ্ঞান') ||
+    s.includes('मनोविज्ञान')
   );
 }
 
@@ -166,7 +187,7 @@ export const STREAMS: Array<{
   {
     id: 'Bio Science',
     title: 'Bio Science',
-    description: 'WBCHSE Semester 1–4: বাংলা, English, Biological Science, Chemistry, Nutrition, EVS & more.',
+    description: 'WBCHSE Semester 1–4: বাংলা, English, Biology, Chemistry, Nutrition, EVS & more.',
     subjectCount: 'Choose your combination',
   },
   {
@@ -218,14 +239,14 @@ export function getSubjectsFor(level: AcademicLevel, stream: StreamType): Subjec
         { id: 'ps-cs', name: 'Computer Science', subtitle: 'Programming, data structures, DBMS & logic', category: 'Elective' },
         { id: 'ps-stats', name: 'Statistics', subtitle: 'Probability distributions, correlation & regression', category: 'Elective' },
         { id: 'ps-geo', name: 'Geography', subtitle: 'Geomorphology, climate, cartography & resources', category: 'Elective' },
-        { id: 'ps-bio', name: 'Biological Science', subtitle: 'Optional life science alongside pure science', category: 'Elective' },
+        { id: 'ps-bio', name: 'Biology', subtitle: 'Optional life science alongside pure science', category: 'Elective' },
       ];
     }
     if (stream === 'Bio Science') {
       return [
         { id: 'bs-bengali', name: 'বাংলা (Bengali)', subtitle: 'গল্প, কবিতা, নাটক, বাংলা ভাষার ইতিহাস ও ব্যাকরণ (WBCHSE)', category: 'Language' },
         { id: 'bs-english', name: 'English', subtitle: 'Reading comprehension, grammar & composition (WBCHSE)', category: 'Language' },
-        { id: 'bs-biology', name: 'Biological Science', subtitle: 'Cell biology, genetics, botany & human physiology', category: 'Core' },
+        { id: 'bs-biology', name: 'Biology', subtitle: 'Cell biology, genetics, botany & human physiology', category: 'Core' },
         { id: 'bs-chemistry', name: 'Chemistry', subtitle: 'Biochemistry, solutions, organic & inorganic', category: 'Core' },
         { id: 'bs-nutrition', name: 'Nutrition', subtitle: 'পুষ্টিবিজ্ঞান — Metabolism, dietetics & health science', category: 'Elective' },
         { id: 'bs-evs', name: 'Environmental Studies', subtitle: 'পরিবেশবিদ্যা — Ecology, biodiversity & sustainability', category: 'Elective' },
@@ -340,7 +361,7 @@ export function getDefaultCombinationForStream(stream: StreamType): string[] {
     case 'Pure Science':
       return ['বাংলা (Bengali)', 'English', 'Physics', 'Chemistry', 'Mathematics', 'Computer Science'];
     case 'Bio Science':
-      return ['বাংলা (Bengali)', 'English', 'Biological Science', 'Chemistry', 'Nutrition', 'Environmental Studies'];
+      return ['বাংলা (Bengali)', 'English', 'Biology', 'Chemistry', 'Nutrition', 'Environmental Studies'];
     case 'Commerce':
       return ['বাংলা (Bengali)', 'English', 'Accountancy', 'Business Studies', 'Economics', 'Costing & Taxation'];
     case 'Arts':
