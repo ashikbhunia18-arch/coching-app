@@ -141,7 +141,13 @@ function getVideoLabels(langCode: string): VideoLabels {
 function isSensitiveBiologyTopic(subject: string, question: string, steps: string[]): boolean {
   const s = (subject || '').toLowerCase();
   const isBio =
-    s.includes('bio') || s.includes('life') || s.includes('science') || s.includes('nutrit');
+    s.includes('bio') ||
+    s.includes('life') ||
+    s.includes('science') ||
+    s.includes('nutrit') ||
+    s.includes('জীব') ||
+    s.includes('বিজ্ঞান') ||
+    s.includes('जीव');
   if (!isBio) return false;
   const corpus = `${question} ${steps.join(' ')}`.toLowerCase();
   const keywords = [
@@ -230,7 +236,7 @@ function pickDiagramTheme(subject: string, question: string, steps: string[]): {
     return { theme: 'bio_flowchart', isSafeSchematic: true };
   }
 
-  if (s.includes('math')) {
+  if (s.includes('math') || s.includes('গণিত') || s.includes('गणित')) {
     if (
       corpus.includes('triangle') ||
       corpus.includes('circle') ||
@@ -246,7 +252,7 @@ function pickDiagramTheme(subject: string, question: string, steps: string[]): {
     return { theme: 'math_graph', isSafeSchematic: false };
   }
 
-  if (s.includes('chem')) {
+  if (s.includes('chem') || s.includes('রসায়ন') || s.includes('রসায়ন') || s.includes('रसायन')) {
     if (
       corpus.includes('atom') ||
       corpus.includes('electron') ||
@@ -288,7 +294,7 @@ function pickDiagramTheme(subject: string, question: string, steps: string[]): {
     return { theme: 'geo_relief', isSafeSchematic: false };
   }
 
-  if (s.includes('bio') || s.includes('life')) {
+  if (s.includes('bio') || s.includes('life') || s.includes('জীববিজ্ঞান') || s.includes('জীবন') || s.includes('जीव')) {
     if (
       corpus.includes('photosynth') ||
       corpus.includes('chlorophyll') ||

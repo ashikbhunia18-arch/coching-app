@@ -53,21 +53,51 @@ export function isVideoPlayerEligibleSubject(subject: string): boolean {
     s.includes('संस्कृत') ||
     s.includes('history') ||
     s.includes('ইতিহাস') ||
-    s.includes('इतिहास')
+    s.includes('इतिहास') ||
+    s.includes('political') ||
+    s.includes('রাষ্ট্রবিজ্ঞান') ||
+    s.includes('राजनीति') ||
+    s.includes('education') ||
+    s.includes('শিক্ষাবিজ্ঞান') ||
+    s.includes('psychology') ||
+    s.includes('মনোবিজ্ঞান') ||
+    s.includes('sociology') ||
+    s.includes('সমাজবিদ্যা') ||
+    s.includes('computer') ||
+    s.includes('accountancy') ||
+    s.includes('costing') ||
+    s.includes('law') ||
+    s.includes('business') ||
+    s.includes('economics') ||
+    s.includes('philosophy')
   ) {
     return false;
   }
   return (
     s.includes('physics') ||
     s.includes('physical science') ||
+    s.includes('পদার্থ') ||
+    s.includes('ভৌত') ||
+    s.includes('भौतिक') ||
     s.includes('chemistry') ||
+    s.includes('রসায়ন') ||
+    s.includes('রসায়ন') ||
+    s.includes('रसायन') ||
     s.includes('biology') ||
     s.includes('biological') ||
     s.includes('life science') ||
+    s.includes('জীববিজ্ঞান') ||
+    s.includes('জীবন') ||
+    s.includes('जीव') ||
     s.includes('math') ||
+    s.includes('গণিত') ||
+    s.includes('गणित') ||
     s.includes('geography') ||
     s.includes('ভূগোল') ||
-    s.includes('भूगोल')
+    s.includes('भूगोल') ||
+    s === 'science' ||
+    s.includes('বিজ্ঞান') ||
+    s.includes('विज्ञान')
   );
 }
 

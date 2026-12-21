@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vidyapath-pwa-v2';
+const CACHE_NAME = 'vidyapath-pwa-v3';
 
 const APP_SHELL_ASSETS = [
   '/',
@@ -49,25 +49,34 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return;
   if (url.pathname === '/sw.js') return;
 
-  // Navigation requests: network-first with cached app-shell fallback for offline mode
-  if (request.mode === 'navigate') {
+  // Navigation requests & code bundles (JS/CSS): network-first with cached fallback
+  // Ensures deployed UI updates appear immediately without stale bundles
+  const isCodeBundle =
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.css') ||
+    url.pathname.endsWith('.html');
+
+  if (request.mode === 'navigate' || isCodeBundle) {
     event.respondWith(
       fetch(request)
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy)).catch(() => {});
+            const cacheKey = request.mode === 'navigate' ? '/index.html' : request;
+            caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, copy)).catch(() => {});
           }
           return response;
         })
         .catch(() =>
-          caches.match(request).then((cached) => cached || caches.match('/index.html')),
+          caches.match(request).then((cached) =>
+            cached || (request.mode === 'navigate' ? caches.match('/index.html') : undefined),
+          ),
         ),
     );
     return;
   }
 
-  // Static same-origin assets: stale-while-revalidate
+  // Static same-origin assets (images/icons): stale-while-revalidate
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)
