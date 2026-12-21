@@ -364,6 +364,47 @@ export async function adminListAllExamResults(): Promise<ExamResult[]> {
   }
 }
 
+export async function adminDeleteUser(uid: string): Promise<{
+  deletedHistory: number;
+  deletedExams: number;
+}> {
+  const cleanUid = uid.trim();
+  if (!cleanUid) {
+    throw new Error('Invalid user ID.');
+  }
+
+  let deletedHistory = 0;
+  let deletedExams = 0;
+
+  try {
+    const historySnap = await getDocs(
+      query(collection(db, 'studyHistory'), where('userId', '==', cleanUid)),
+    );
+    await Promise.all(historySnap.docs.map((d) => deleteDoc(d.ref)));
+    deletedHistory = historySnap.size;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `studyHistory(userId=${cleanUid})`);
+  }
+
+  try {
+    const examsSnap = await getDocs(
+      query(collection(db, 'examResults'), where('userId', '==', cleanUid)),
+    );
+    await Promise.all(examsSnap.docs.map((d) => deleteDoc(d.ref)));
+    deletedExams = examsSnap.size;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `examResults(userId=${cleanUid})`);
+  }
+
+  try {
+    await deleteDoc(doc(db, 'users', cleanUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${cleanUid}`);
+  }
+
+  return { deletedHistory, deletedExams };
+}
+
 function mapExamResultDoc(d: { id: string; data: () => Record<string, unknown> }): ExamResult {
   const data = d.data();
   return {

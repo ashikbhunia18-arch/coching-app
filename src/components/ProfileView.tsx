@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Loader2, LogOut, Unlock } from 'lucide-react';
 import { ACADEMIC_LEVELS, LANGUAGES, STREAMS } from '../data/curriculum';
+import { getAppStrings } from '../lib/i18n';
 import { AcademicLevel, StreamType, UserProfile } from '../types';
 
 interface ProfileViewProps {
   profile: UserProfile;
+  language?: string;
   lockedStreamForLevel?: (level: AcademicLevel) => StreamType | null;
   onUnlockStream?: (level: AcademicLevel) => void;
   onUpdateProfile: (patch: {
@@ -20,6 +22,7 @@ interface ProfileViewProps {
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   profile,
+  language,
   lockedStreamForLevel,
   onUnlockStream,
   onUpdateProfile,
@@ -33,6 +36,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     profile.stream === 'None' ? 'Pure Science' : profile.stream,
   );
   const [preferredLanguage, setPreferredLanguage] = useState(profile.preferredLanguage);
+  const t = getAppStrings(language || preferredLanguage).profile;
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,15 +80,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div>
-        <h1 className="font-display text-3xl font-bold text-slate-900">Profile</h1>
+        <h1 className="font-display text-3xl font-bold text-slate-900">{t.title}</h1>
         <p className="mt-1.5 text-sm text-slate-600">
-          Update your class, stream, school details, or default study language.
+          {t.subtitle}
         </p>
       </div>
 
       <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8">
         <div className="pb-5 mb-6 border-b border-slate-100">
-          <p className="text-xs font-medium text-slate-500">Signed in with Google</p>
+          <p className="text-xs font-medium text-slate-500">{t.signedInGoogle}</p>
           <p className="mt-1 text-base font-semibold text-slate-900 break-all">
             {profile.email}
           </p>
@@ -94,7 +98,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
               <label htmlFor="prof-nickname" className="block text-sm font-medium text-slate-800 mb-1.5">
-                Nickname
+                {t.nickname}
               </label>
               <input
                 id="prof-nickname"
@@ -112,7 +116,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
             <div>
               <label htmlFor="prof-age" className="block text-sm font-medium text-slate-800 mb-1.5">
-                Age
+                {t.age}
               </label>
               <input
                 id="prof-age"
@@ -132,7 +136,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
           <div>
             <label htmlFor="prof-school" className="block text-sm font-medium text-slate-800 mb-1.5">
-              School / Institute Name
+              {t.school}
             </label>
             <input
               id="prof-school"
@@ -151,7 +155,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="prof-level" className="block text-sm font-medium text-slate-800 mb-1.5">
-                Academic Level
+                {t.academicLevel}
               </label>
               <select
                 id="prof-level"
@@ -172,7 +176,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
             <div>
               <label htmlFor="prof-lang" className="block text-sm font-medium text-slate-800 mb-1.5">
-                Preferred Language
+                {t.preferredLang}
               </label>
               <select
                 id="prof-lang"
@@ -195,7 +199,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           {needsStream && (
             <div>
               <label htmlFor="prof-stream" className="block text-sm font-medium text-slate-800 mb-1.5">
-                Stream ({academicLevel})
+                {t.stream} ({academicLevel})
               </label>
               <select
                 id="prof-stream"
@@ -230,7 +234,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D4ED8] hover:text-[#1E40AF] underline underline-offset-4 cursor-pointer"
                     >
                       <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Change stream &amp; subjects</span>
+                      <span>{t.changeStream}</span>
                     </button>
                   )}
                 </div>
@@ -251,13 +255,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               className="min-h-[44px] inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#1E40AF] transition-colors disabled:opacity-60 cursor-pointer"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{saving ? 'Saving...' : 'Save changes'}</span>
+              <span>{saving ? t.saving : t.saveChanges}</span>
             </button>
 
             {saved && (
               <span className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700">
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Profile saved</span>
+                <span>{t.saved}</span>
               </span>
             )}
           </div>
@@ -266,9 +270,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       <section className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-bold text-slate-900">Sign out</h2>
+          <h2 className="text-base font-bold text-slate-900">{t.signOut}</h2>
           <p className="text-sm text-slate-600">
-            Your profile, solved doubts, and exam results remain safely saved in your Google account.
+            {t.signOutDesc}
           </p>
         </div>
         <button
@@ -279,7 +283,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm font-semibold hover:bg-red-100 transition-colors whitespace-nowrap cursor-pointer shrink-0"
         >
           <LogOut className="w-4 h-4" />
-          <span>Log out</span>
+          <span>{t.logout}</span>
         </button>
       </section>
     </div>

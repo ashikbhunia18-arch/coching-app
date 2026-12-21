@@ -26,8 +26,24 @@ export function isBengaliSubject(subject: string): boolean {
   return s.includes('bengali') || s.includes('bangla') || s.includes('বাংলা');
 }
 
+export function isEnglishSubject(subject: string): boolean {
+  const s = (subject || '').toLowerCase().trim();
+  return s === 'english' || s.startsWith('english ') || s.includes('(english)');
+}
+
+export function isGeographySubject(subject: string): boolean {
+  const s = (subject || '').toLowerCase();
+  return s.includes('geography') || s.includes('ভূগোল') || s.includes('भूगोल');
+}
+
+export function isHistorySubject(subject: string): boolean {
+  const s = (subject || '').toLowerCase();
+  return s.includes('history') || s.includes('ইতিহাস') || s.includes('इतिहास');
+}
+
 export function getEffectiveLanguageCode(subject: string, selectedLangCode: string): string {
   if (isBengaliSubject(subject)) return 'bn';
+  if (isEnglishSubject(subject)) return 'en';
   return selectedLangCode;
 }
 

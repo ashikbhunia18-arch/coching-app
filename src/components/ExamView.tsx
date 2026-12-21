@@ -7,6 +7,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { getEffectiveLanguageCode, getLanguageByCode } from '../data/curriculum';
+import { getLocalizedSubjectName } from '../data/subjectUiText';
 import {
   getDefaultSemesterForLevel,
   getSemestersForLevel,
@@ -14,6 +15,7 @@ import {
   serializeSyllabusContext,
 } from '../data/syllabus';
 import { apiUrl } from '../lib/api';
+import { getAppStrings } from '../lib/i18n';
 import {
   AcademicLevel,
   ExamItemReview,
@@ -49,6 +51,9 @@ export const ExamView: React.FC<ExamViewProps> = ({
 }) => {
   const effectiveLangCode = getEffectiveLanguageCode(subject, language);
   const langInfo = getLanguageByCode(effectiveLangCode);
+  const appT = getAppStrings(effectiveLangCode);
+  const t = appT.exam;
+  const displaySubject = getLocalizedSubjectName(subject, effectiveLangCode);
   const semesters = getSemestersForLevel(level);
   const activeSemester =
     semester && semesters.includes(semester as typeof semesters[number])
@@ -161,7 +166,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
           id: q.id,
           type: 'MCQ',
           question: q.question,
-          userAnswer: chosenIdx !== undefined ? q.options[chosenIdx] || 'No answer' : 'Not answered',
+          userAnswer: chosenIdx !== undefined ? q.options[chosenIdx] || t.notAnswered : t.notAnswered,
           correctAnswer: q.options[q.correctIndex] || '',
           isCorrect,
           marksEarned: isCorrect ? 1 : 0,
@@ -213,7 +218,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
           id: q.id,
           type: 'SAQ',
           question: q.question,
-          userAnswer: ans || 'Not answered',
+          userAnswer: ans || t.notAnswered,
           correctAnswer: q.expectedAnswer,
           isCorrect: earned >= 1.5,
           marksEarned: earned,
@@ -277,7 +282,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
           className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-sm font-medium hover:bg-slate-50 transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
+          <span>{t.back}</span>
         </button>
 
         {!loading && (
@@ -287,7 +292,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
             className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition-colors whitespace-nowrap cursor-pointer"
           >
             <RefreshCw className="w-4 h-4" />
-            <span>New Exam Set</span>
+            <span>{t.newExamSet}</span>
           </button>
         )}
       </div>
@@ -301,6 +306,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
           {semesters.map((sem) => {
             const isSelected = activeSemester === sem;
             const isMcq = sem === 'Semester 1' || sem === 'Semester 3';
+            const semNum = sem.replace(/\D+/g, '');
             return (
               <button
                 key={sem}
@@ -314,7 +320,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {sem} · {isMcq ? 'MCQ' : 'Descriptive'}
+                {appT.subjects.semester} {semNum} · {isMcq ? appT.subjects.mcq : appT.subjects.descriptive}
               </button>
             );
           })}
@@ -326,14 +332,14 @@ export const ExamView: React.FC<ExamViewProps> = ({
           {contextLabel} · {langInfo.nativeLabel}
         </p>
         <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-slate-900">
-          {subject} Exam
+          {displaySubject} {t.examSuffix}
         </h1>
         <p className="mt-1.5 text-sm text-slate-600">
-          5 Multiple Choice Questions (1 mark each) · 2 Short Answer Questions (2 marks each) · Total 9 marks
+          {t.examDesc}
         </p>
         {syllabus && (
           <p className="mt-1 text-xs font-medium text-slate-500">
-            Syllabus: {syllabus.heading} ({syllabus.formatLabel})
+            {t.syllabusLabel}: {syllabus.heading} ({syllabus.formatLabel})
           </p>
         )}
       </section>
@@ -342,10 +348,10 @@ export const ExamView: React.FC<ExamViewProps> = ({
         <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center">
           <Loader2 className="w-8 h-8 animate-spin text-[#1D4ED8] mx-auto" />
           <h2 className="mt-4 font-display text-lg font-bold text-slate-900">
-            Generating fresh exam questions
+            {t.generatingTitle}
           </h2>
           <p className="mt-1.5 text-sm text-slate-600">
-            Creating 5 new MCQs and 2 SAQs in {langInfo.label}...
+            {t.generatingDesc(langInfo.nativeLabel)}
           </p>
         </div>
       )}
@@ -358,7 +364,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
             onClick={generateExam}
             className="mt-5 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#1E40AF] transition-colors cursor-pointer"
           >
-            Retry exam generation
+            {t.retryExam}
           </button>
         </div>
       )}
@@ -368,7 +374,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
           {/* MCQs */}
           <div className="space-y-4">
             <h2 className="font-display text-xl font-bold text-slate-900">
-              Section A — Multiple Choice Questions
+              {t.sectionA}
             </h2>
             {mcqs.map((q, qIdx) => (
               <div
@@ -420,7 +426,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
           {/* SAQs */}
           <div className="space-y-4">
             <h2 className="font-display text-xl font-bold text-slate-900">
-              Section B — Short Answer Questions
+              {t.sectionB}
             </h2>
             {saqs.map((q, sIdx) => (
               <div
@@ -443,7 +449,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
                       [q.id]: e.target.value,
                     }))
                   }
-                  placeholder={`Write your short answer in ${langInfo.label}...`}
+                  placeholder={t.saqPlaceholder(langInfo.nativeLabel)}
                   className="w-full p-3.5 rounded-xl border border-slate-300 bg-slate-50/60 text-slate-900 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8] focus:bg-white resize-none"
                 />
               </div>
@@ -457,7 +463,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
               className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 px-8 py-3 rounded-xl bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#1E40AF] active:scale-[0.99] transition-all disabled:opacity-60 cursor-pointer"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{submitting ? 'Checking answers...' : 'Submit Exam'}</span>
+              <span>{submitting ? t.checking : t.submitExam}</span>
             </button>
           </div>
         </form>
@@ -469,25 +475,25 @@ export const ExamView: React.FC<ExamViewProps> = ({
           <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="text-sm font-medium text-[#1D4ED8]">Exam Result</p>
+                <p className="text-sm font-medium text-[#1D4ED8]">{t.examResult}</p>
                 <h2 className="mt-1 font-display text-3xl sm:text-4xl font-bold text-slate-900 tabular-nums">
                   {submittedResult.totalScore} / {submittedResult.maxScore} ({submittedResult.percentage}%)
                 </h2>
                 <p className="mt-2 text-sm text-slate-600 tabular-nums">
-                  MCQ Score: {submittedResult.mcqScore}/{mcqs.length} · SAQ Score: {submittedResult.saqScore}/{saqs.length * 2}
+                  MCQ: {submittedResult.mcqScore}/{mcqs.length} · SAQ: {submittedResult.saqScore}/{saqs.length * 2}
                 </p>
               </div>
               {saveSuccess && (
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Saved to Study History</span>
+                  <span>{t.savedNotice}</span>
                 </span>
               )}
             </div>
           </section>
 
           <div className="space-y-4">
-            <h3 className="font-display text-xl font-bold text-slate-900">Answer Review</h3>
+            <h3 className="font-display text-xl font-bold text-slate-900">{t.answerReview}</h3>
             {submittedResult.items.map((item, idx) => (
               <article
                 key={item.id}
@@ -518,17 +524,17 @@ export const ExamView: React.FC<ExamViewProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm pt-1">
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                    <p className="text-xs font-medium text-slate-500">Your answer</p>
+                    <p className="text-xs font-medium text-slate-500">{t.yourAnswer}</p>
                     <p className="mt-1 text-slate-900">{item.userAnswer}</p>
                   </div>
                   <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/70">
-                    <p className="text-xs font-medium text-emerald-800">Correct / Model answer</p>
+                    <p className="text-xs font-medium text-emerald-800">{t.correctAnswer}</p>
                     <p className="mt-1 text-slate-900">{item.correctAnswer}</p>
                   </div>
                 </div>
 
                 <p className="text-sm text-slate-600 leading-relaxed pt-1">
-                  <span className="font-medium text-slate-800">Explanation: </span>
+                  <span className="font-medium text-slate-800">{t.explanation}: </span>
                   {item.explanation}
                 </p>
               </article>
@@ -542,14 +548,14 @@ export const ExamView: React.FC<ExamViewProps> = ({
               className="min-h-[46px] inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#1E40AF] transition-colors cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
-              <span>Take Another Exam</span>
+              <span>{t.takeAnother}</span>
             </button>
             <button
               type="button"
               onClick={onBack}
               className="min-h-[46px] px-6 py-2.5 rounded-xl bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition-colors cursor-pointer"
             >
-              Back to subject
+              {t.backToSubject}
             </button>
           </div>
         </div>

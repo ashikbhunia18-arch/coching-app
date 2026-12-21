@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronUp, Loader2, Trash2, Volume2 } from 'lucide-react';
 import { getLanguageByCode } from '../data/curriculum';
+import { getLocalizedSubjectName } from '../data/subjectUiText';
+import { getAppStrings } from '../lib/i18n';
 import { ExamResult, StudyHistoryEntry } from '../types';
 
 interface HistoryViewProps {
   doubts: StudyHistoryEntry[];
   exams: ExamResult[];
   loading: boolean;
+  language?: string;
   onOpenDoubt: (entry: StudyHistoryEntry) => void;
   onDeleteDoubt: (id: string) => Promise<void>;
 }
@@ -26,18 +29,20 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   doubts,
   exams,
   loading,
+  language = 'en',
   onOpenDoubt,
   onDeleteDoubt,
 }) => {
+  const t = getAppStrings(language).history;
   const [tab, setTab] = useState<'doubts' | 'exams'>('doubts');
   const [expandedExamId, setExpandedExamId] = useState<string | null>(null);
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-3xl font-bold text-slate-900">Study History</h1>
+        <h1 className="font-display text-3xl font-bold text-slate-900">{t.title}</h1>
         <p className="mt-1.5 text-sm text-slate-600">
-          Review every solved question with voice playback and revisit your past exam results.
+          {t.subtitle}
         </p>
       </div>
 
@@ -55,7 +60,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
             tab === 'doubts' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          Solved Doubts ({doubts.length})
+          {t.solvedDoubts(doubts.length)}
         </button>
         <button
           role="tab"
@@ -66,14 +71,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
             tab === 'exams' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          Exam Results ({exams.length})
+          {t.examResults(exams.length)}
         </button>
       </div>
 
       {loading && (
         <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center">
           <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8] mx-auto" />
-          <p className="mt-3 text-sm text-slate-600">Loading your history...</p>
+          <p className="mt-3 text-sm text-slate-600">{t.loading}</p>
         </div>
       )}
 
@@ -81,9 +86,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         <div className="space-y-3">
           {doubts.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center">
-              <h2 className="font-display text-lg font-bold text-slate-900">No solved doubts yet</h2>
+              <h2 className="font-display text-lg font-bold text-slate-900">{t.noDoubtsTitle}</h2>
               <p className="mt-1.5 text-sm text-slate-600">
-                Choose any subject from Home and ask your first question to save it here.
+                {t.noDoubtsDesc}
               </p>
             </div>
           ) : (
@@ -96,8 +101,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 >
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-medium text-slate-500">
-                      {entry.subject} · {entry.academicLevel}
-                      {entry.stream && entry.stream !== 'None' ? ` (${entry.stream})` : ''} · {langInfo.label}
+                      {getLocalizedSubjectName(entry.subject, language)} · {entry.academicLevel}
+                      {entry.stream && entry.stream !== 'None' ? ` (${entry.stream})` : ''} · {langInfo.nativeLabel}
                       {entry.createdAtIso ? ` · ${formatDate(entry.createdAtIso)}` : ''}
                     </p>
                     <h2 className="mt-1 text-base font-semibold text-slate-900 line-clamp-2">
@@ -115,7 +120,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                       className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] text-white text-sm font-medium hover:bg-[#1E40AF] transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <Volume2 className="w-4 h-4" />
-                      <span>Open</span>
+                      <span>{t.open}</span>
                     </button>
                     <button
                       type="button"
@@ -137,9 +142,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
         <div className="space-y-3">
           {exams.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center">
-              <h2 className="font-display text-lg font-bold text-slate-900">No exam attempts yet</h2>
+              <h2 className="font-display text-lg font-bold text-slate-900">{t.noExamsTitle}</h2>
               <p className="mt-1.5 text-sm text-slate-600">
-                Open any subject and tap Take Exam to test yourself with 5 MCQs and 2 SAQs.
+                {t.noExamsDesc}
               </p>
             </div>
           ) : (
@@ -160,7 +165,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                         {exam.academicLevel}
                         {exam.stream && exam.stream !== 'None' ? ` (${exam.stream})` : ''} · {formatDate(exam.createdAtIso)}
                       </p>
-                      <h2 className="mt-1 text-base font-bold text-slate-900">{exam.subject}</h2>
+                      <h2 className="mt-1 text-base font-bold text-slate-900">
+                        {getLocalizedSubjectName(exam.subject, language)}
+                      </h2>
                       <p className="mt-0.5 text-sm text-slate-600 tabular-nums">
                         MCQ {exam.mcqScore}/{exam.mcqTotal} · SAQ {exam.saqScore}/{exam.saqTotal * 2}
                       </p>
@@ -203,7 +210,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                             </span>
                           </div>
                           <p className="text-slate-600">
-                            <span className="font-medium text-slate-800">Answer: </span>
+                            <span className="font-medium text-slate-800">{t.answerLabel}: </span>
                             {item.correctAnswer}
                           </p>
                           <p className="text-xs text-slate-500">{item.explanation}</p>

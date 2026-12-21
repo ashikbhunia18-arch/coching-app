@@ -112,6 +112,7 @@ export type AppScreen =
   | 'chat'
   | 'solution'
   | 'exam'
+  | 'map_pointing'
   | 'history'
   | 'profile'
   | 'admin';
@@ -122,6 +123,7 @@ export interface RouteState {
   selectedStream?: StreamType | null;
   selectedSemester?: string | null;
   selectedSubject?: string | null;
+  selectedMapSubject?: 'Geography' | 'History' | null;
   activeQuestion?: string | null;
   activeSolution?: {
     question: string;

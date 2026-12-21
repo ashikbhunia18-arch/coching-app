@@ -13,7 +13,10 @@ import {
   detectLanguageCodeFromText,
   getLanguageByCode,
   isBengaliSubject,
+  isEnglishSubject,
 } from '../data/curriculum';
+import { getLocalizedSubjectName } from '../data/subjectUiText';
+import { getAppStrings } from '../lib/i18n';
 import {
   pauseActiveSpeech,
   resumeActiveSpeech,
@@ -66,12 +69,16 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
   const effectiveLangCode = solution
     ? isBengaliSubject(solution.subject)
       ? 'bn'
-      : detectLanguageCodeFromText(
-          `${solution.onlySolution} ${solution.steps[0] || ''}`,
-          solution.language,
-        )
+      : isEnglishSubject(solution.subject)
+        ? 'en'
+        : detectLanguageCodeFromText(
+            `${solution.onlySolution} ${solution.steps[0] || ''}`,
+            solution.language,
+          )
     : 'en';
   const langInfo = getLanguageByCode(effectiveLangCode);
+  const t = getAppStrings(effectiveLangCode).solution;
+  const displaySubject = solution ? getLocalizedSubjectName(solution.subject, effectiveLangCode) : '';
 
   const clearTimer = () => {
     if (fallbackTimerRef.current !== null) {
@@ -260,7 +267,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
           className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-sm font-medium hover:bg-slate-50 transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
+          <span>{t.back}</span>
         </button>
 
         {onTakeExam && solution && !loading && (
@@ -273,7 +280,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
             className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition-colors whitespace-nowrap cursor-pointer"
           >
             <FileCheck2 className="w-4 h-4" />
-            <span>Take Exam</span>
+            <span>{t.takeExam}</span>
           </button>
         )}
       </div>
@@ -282,17 +289,17 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
         <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-12 text-center">
           <Loader2 className="w-8 h-8 animate-spin text-[#1D4ED8] mx-auto" />
           <h1 className="mt-4 font-display text-xl font-bold text-slate-900">
-            Preparing your solution
+            {t.preparingTitle}
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            Writing the direct answer and line-by-line voice walkthrough...
+            {t.preparingDesc}
           </p>
         </div>
       )}
 
       {!loading && error && (
         <div className="bg-white border border-red-200 rounded-2xl p-8 text-center">
-          <h1 className="font-display text-xl font-bold text-slate-900">Could not solve question</h1>
+          <h1 className="font-display text-xl font-bold text-slate-900">{t.errorTitle}</h1>
           <p className="mt-2 text-sm text-red-700 max-w-md mx-auto">{error}</p>
           <div className="mt-6 flex items-center justify-center gap-3">
             <button
@@ -300,14 +307,14 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
               onClick={onRetry}
               className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#1E40AF] transition-colors cursor-pointer"
             >
-              Try again
+              {t.tryAgain}
             </button>
             <button
               type="button"
               onClick={handleBackClick}
               className="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition-colors cursor-pointer"
             >
-              Go back
+              {t.goBack}
             </button>
           </div>
         </div>
@@ -319,12 +326,12 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
           <section className="bg-white border border-slate-200 rounded-2xl p-6">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-500">
               <span>
-                {solution.subject} · {contextLabel} · {langInfo.nativeLabel}
+                {displaySubject} · {contextLabel} · {langInfo.nativeLabel}
               </span>
               {savedNotice && (
                 <span className="inline-flex items-center gap-1 text-emerald-700">
                   <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Saved to Study History</span>
+                  <span>{t.savedNotice}</span>
                 </span>
               )}
             </div>
@@ -353,7 +360,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Only Solution
+              {t.onlySolution}
             </button>
             <button
               role="tab"
@@ -366,14 +373,14 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Step-by-Step
+              {t.stepByStep}
             </button>
           </div>
 
           {/* Part 1: Only Solution */}
           {activeTab === 'only' && (
             <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8">
-              <p className="text-xs font-medium text-[#1D4ED8]">Final Answer</p>
+              <p className="text-xs font-medium text-[#1D4ED8]">{t.finalAnswer}</p>
               <p
                 dir={langInfo.dir || 'ltr'}
                 className="mt-3 text-lg sm:text-xl font-semibold text-slate-900 leading-relaxed whitespace-pre-wrap"
@@ -383,7 +390,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
 
               <div className="mt-7 pt-5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
                 <span className="text-sm text-slate-600">
-                  Want to hear how to solve it line by line?
+                  {t.wantToHear}
                 </span>
                 <button
                   type="button"
@@ -391,7 +398,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                   className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#1E40AF] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Volume2 className="w-4 h-4" />
-                  <span>Play explanation</span>
+                  <span>{t.playExplanation}</span>
                 </button>
               </div>
             </section>
@@ -403,14 +410,14 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-slate-100">
                 <div>
                   <p className="text-xs font-medium text-[#1D4ED8]">
-                    Step-by-Step Voice Explanation ({langInfo.nativeLabel})
+                    {t.voiceHeading(langInfo.nativeLabel)}
                   </p>
                   <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
                     {isBuffering
-                      ? 'Preparing realistic voice...'
+                      ? t.buffering
                       : hasFinished
-                        ? `Completed · ${solution.steps.length} lines`
-                        : `Line ${Math.min(Math.max(1, visibleCount), solution.steps.length)} of ${solution.steps.length}`}
+                        ? t.completed(solution.steps.length)
+                        : t.lineOf(Math.min(Math.max(1, visibleCount), solution.steps.length), solution.steps.length)}
                     {audioNotice ? ` · ${audioNotice}` : ''}
                   </p>
                 </div>
@@ -427,7 +434,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                       ) : (
                         <Pause className="w-4 h-4" />
                       )}
-                      <span>Pause</span>
+                      <span>{t.pause}</span>
                     </button>
                   ) : (
                     <button
@@ -436,7 +443,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                       className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] text-white text-sm font-medium hover:bg-[#1E40AF] transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <Play className="w-4 h-4" />
-                      <span>{isPaused ? 'Resume' : 'Play'}</span>
+                      <span>{isPaused ? t.resume : t.play}</span>
                     </button>
                   )}
 
@@ -446,7 +453,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                     className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <RotateCcw className="w-4 h-4" />
-                    <span>Replay</span>
+                    <span>{t.replay}</span>
                   </button>
                 </div>
               </div>
@@ -487,7 +494,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                     }}
                     className="text-sm font-medium text-slate-600 hover:text-slate-900 underline underline-offset-4 cursor-pointer"
                   >
-                    Show all lines at once
+                    {t.showAllLines}
                   </button>
                 </div>
               )}

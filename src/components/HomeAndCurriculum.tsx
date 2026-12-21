@@ -1,28 +1,41 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, Check, FileCheck2, Lock, Unlock } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Check, FileCheck2, Lock, Map, Unlock } from 'lucide-react';
 import {
   getDefaultCombinationForStream,
   getSubjectsFor,
+  isGeographySubject,
+  isHistorySubject,
   SCHOOL_CLASS_5_10,
   STREAMS,
   TRACK_IMAGES,
 } from '../data/curriculum';
+import { getLocalizedSubjectName } from '../data/subjectUiText';
 import { getDefaultSemesterForLevel, getSemestersForLevel } from '../data/syllabus';
+import {
+  getAppStrings,
+  getLocalizedCategory,
+  getLocalizedSubjectSubtitle,
+} from '../lib/i18n';
 import { AcademicLevel, StreamType, UserProfile } from '../types';
 
 interface HomeViewProps {
   profile: UserProfile;
+  language?: string;
   onSelectLevel: (level: AcademicLevel) => void;
   onOpenMyTrack: () => void;
   onOpenHistory: () => void;
+  onOpenMapPointing: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
   profile,
+  language = 'en',
   onSelectLevel,
   onOpenMyTrack,
   onOpenHistory,
+  onOpenMapPointing,
 }) => {
+  const t = getAppStrings(language);
   const [schoolClass, setSchoolClass] = useState<AcademicLevel>(
     SCHOOL_CLASS_5_10.includes(profile.academicLevel) ? profile.academicLevel : 'Class 10',
   );
@@ -42,10 +55,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               {trackLabel} · {profile.schoolName}
             </p>
             <h1 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900">
-              Welcome back, {profile.nickname}
+              {t.home.welcome(profile.nickname)}
             </h1>
             <p className="mt-3 text-base text-slate-600 leading-relaxed max-w-xl">
-              Pick a subject to ask any question with step-by-step voice explanation, or start a fresh practice exam to test your understanding.
+              {t.home.heroDesc}
             </p>
           </div>
 
@@ -55,7 +68,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onClick={onOpenMyTrack}
               className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#1E40AF] transition-colors whitespace-nowrap cursor-pointer"
             >
-              <span>Open {profile.academicLevel}</span>
+              <span>{t.home.openTrack(profile.academicLevel)}</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
             <button
@@ -63,7 +76,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onClick={onOpenHistory}
               className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition-colors whitespace-nowrap cursor-pointer"
             >
-              <span>View study history</span>
+              <span>{t.home.viewHistory}</span>
             </button>
           </div>
         </div>
@@ -78,19 +91,47 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
+      {/* Featured Map Pointing Module */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-4">
+          <div className="w-12 h-12 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-center shrink-0 text-[#1D4ED8]">
+            <Map className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-[#1D4ED8]">
+              {t.home.mapCardEyebrow}
+            </p>
+            <h2 className="mt-0.5 font-display text-xl font-bold text-slate-900">
+              {t.home.mapCardTitle}
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              {t.home.mapCardDesc}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenMapPointing}
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#1E40AF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <span>{t.home.openMaps}</span>
+          <ArrowRight className="w-4 h-4" aria-hidden="true" />
+        </button>
+      </section>
+
       {/* Curriculum Tracks */}
       <section>
         <div className="mb-5">
           <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
-            Browse by class &amp; exam
+            {t.home.browseHeading}
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Switch freely between school classes, higher secondary streams with custom subject combinations, JEE, and NEET.
+            {t.home.browseDesc}
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Class 1 to 10 */}
+          {/* Class 5 to 10 */}
           <article className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col">
             <div className="h-44 bg-slate-100 overflow-hidden">
               <img
@@ -102,12 +143,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
             <div className="p-6 flex-1 flex flex-col justify-between">
               <div>
-                <p className="text-xs font-medium text-slate-500">WBBSE Syllabus · Text &amp; Grammar</p>
+                <p className="text-xs font-medium text-slate-500">{t.home.class5to10Sub}</p>
                 <h3 className="mt-1 font-display text-xl font-bold text-slate-900">
-                  Class 5 to 10 (Madhyamik)
+                  {t.home.class5to10Title}
                 </h3>
                 <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                  বাংলা, English, Mathematics, Physical Science, Life Science, History, and Geography.
+                  {t.home.class5to10Desc}
                 </p>
               </div>
               <div className="mt-5 flex items-center gap-3">
@@ -131,7 +172,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onClick={() => onSelectLevel(schoolClass)}
                   className="min-h-[44px] px-5 py-2 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Explore
+                  {t.home.explore}
                 </button>
               </div>
             </div>
@@ -140,12 +181,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {/* Class 11 & 12 Streams */}
           <article className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between">
             <div>
-              <p className="text-xs font-medium text-slate-500">WBCHSE Semester 1–4 · One-time combination</p>
+              <p className="text-xs font-medium text-slate-500">{t.home.class1112Sub}</p>
               <h3 className="mt-1 font-display text-xl font-bold text-slate-900">
-                Class 11 &amp; 12
+                {t.home.class1112Title}
               </h3>
               <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                Select Pure Science, Bio Science, Commerce, or Arts, then lock your subject combination including বাংলা &amp; English.
+                {t.home.class1112Desc}
               </p>
 
               <div className="mt-6 divide-y divide-slate-100 border-t border-b border-slate-100">
@@ -158,7 +199,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <div className="text-base font-semibold text-slate-900">
                       Class 11
                     </div>
-                    <div className="text-xs text-slate-500">Arts · Pure Science · Bio Science · Commerce</div>
+                    <div className="text-xs text-slate-500">{t.home.class11Sub}</div>
                   </div>
                   <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
                 </button>
@@ -171,7 +212,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <div className="text-base font-semibold text-slate-900">
                       Class 12
                     </div>
-                    <div className="text-xs text-slate-500">Board exam preparation with one-time subject combination</div>
+                    <div className="text-xs text-slate-500">{t.home.class12Sub}</div>
                   </div>
                   <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
                 </button>
@@ -179,7 +220,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
 
             <div className="mt-5 text-xs text-slate-500">
-              Includes step-by-step derivations and fresh 7-question mock tests.
+              {t.home.class1112Footer}
             </div>
           </article>
 
@@ -195,10 +236,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
             <div className="p-6 flex-1 flex flex-col justify-between">
               <div>
-                <p className="text-xs font-medium text-slate-500">Engineering Entrance · 3 subjects</p>
-                <h3 className="mt-1 font-display text-xl font-bold text-slate-900">JEE Preparation</h3>
+                <p className="text-xs font-medium text-slate-500">{t.home.jeeSub}</p>
+                <h3 className="mt-1 font-display text-xl font-bold text-slate-900">{t.home.jeeTitle}</h3>
                 <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                  Physics, Chemistry, and Mathematics problem solving with conceptual step narration and practice tests.
+                  {t.home.jeeDesc}
                 </p>
               </div>
               <button
@@ -206,7 +247,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onClick={() => onSelectLevel('JEE')}
                 className="mt-5 min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition-colors cursor-pointer"
               >
-                <span>Open JEE subjects</span>
+                <span>{t.home.openJee}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -224,10 +265,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
             <div className="p-6 flex-1 flex flex-col justify-between">
               <div>
-                <p className="text-xs font-medium text-slate-500">Medical Entrance · 3 subjects</p>
-                <h3 className="mt-1 font-display text-xl font-bold text-slate-900">NEET Preparation</h3>
+                <p className="text-xs font-medium text-slate-500">{t.home.neetSub}</p>
+                <h3 className="mt-1 font-display text-xl font-bold text-slate-900">{t.home.neetTitle}</h3>
                 <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                  Physics, Chemistry, and Biology doubt solving built for conceptual clarity and rapid revision.
+                  {t.home.neetDesc}
                 </p>
               </div>
               <button
@@ -235,7 +276,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onClick={() => onSelectLevel('NEET')}
                 className="mt-5 min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition-colors cursor-pointer"
               >
-                <span>Open NEET subjects</span>
+                <span>{t.home.openNeet}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -248,15 +289,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
 interface StreamSelectViewProps {
   level: AcademicLevel;
+  language?: string;
   onBack: () => void;
   onSelectStream: (stream: Exclude<StreamType, 'None'>) => void;
 }
 
 export const StreamSelectView: React.FC<StreamSelectViewProps> = ({
   level,
+  language = 'en',
   onBack,
   onSelectStream,
 }) => {
+  const t = getAppStrings(language);
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
@@ -266,17 +310,17 @@ export const StreamSelectView: React.FC<StreamSelectViewProps> = ({
           className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-sm font-medium hover:bg-slate-50 transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
+          <span>{t.nav.back}</span>
         </button>
       </div>
 
       <div>
         <p className="text-sm font-medium text-[#1D4ED8]">{level}</p>
         <h1 className="mt-1 font-display text-3xl font-bold text-slate-900">
-          Choose your category
+          {t.subjects.chooseCategory}
         </h1>
         <p className="mt-2 text-sm text-slate-600 max-w-xl">
-          First pick your stream category, then choose your exact subject combination once. After saving, your combination is locked.
+          {t.subjects.chooseCategoryDesc}
         </p>
       </div>
 
@@ -296,7 +340,7 @@ export const StreamSelectView: React.FC<StreamSelectViewProps> = ({
               <p className="mt-2 text-sm text-slate-600 leading-relaxed">{s.description}</p>
             </div>
             <div className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-[#1D4ED8]">
-              <span>Select subjects</span>
+              <span>{t.subjects.selectSubjects}</span>
               <ArrowRight className="w-4 h-4" />
             </div>
           </button>
@@ -309,6 +353,7 @@ export const StreamSelectView: React.FC<StreamSelectViewProps> = ({
 interface SubjectCombinationViewProps {
   level: AcademicLevel;
   stream: StreamType;
+  language?: string;
   initialSelected: string[] | null;
   onBack: () => void;
   onConfirm: (selectedNames: string[]) => void;
@@ -317,10 +362,12 @@ interface SubjectCombinationViewProps {
 export const SubjectCombinationView: React.FC<SubjectCombinationViewProps> = ({
   level,
   stream,
+  language = 'en',
   initialSelected,
   onBack,
   onConfirm,
 }) => {
+  const t = getAppStrings(language);
   const pool = getSubjectsFor(level, stream);
   const validPoolNames = new Set(pool.map((s) => s.name));
 
@@ -364,11 +411,11 @@ export const SubjectCombinationView: React.FC<SubjectCombinationViewProps> = ({
           className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-sm font-medium hover:bg-slate-50 transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
+          <span>{t.nav.back}</span>
         </button>
 
         <span className="text-sm font-medium text-slate-600 tabular-nums">
-          {selected.length} selected
+          {t.subjects.selectedCount(selected.length)}
         </span>
       </div>
 
@@ -377,16 +424,16 @@ export const SubjectCombinationView: React.FC<SubjectCombinationViewProps> = ({
           {level} · {stream}
         </p>
         <h1 className="mt-1 font-display text-3xl font-bold text-slate-900">
-          Choose your subject combination
+          {t.subjects.chooseCombo}
         </h1>
         <p className="mt-2 text-sm text-slate-600 max-w-2xl">
-          Tick only the subjects you are studying. Your combination is saved and locked for quick access — and you can unlock and change it anytime.
+          {t.subjects.chooseComboDesc}
         </p>
       </div>
 
       {languages.length > 0 && (
         <section className="space-y-3">
-          <h2 className="font-display text-lg font-bold text-slate-900">Languages</h2>
+          <h2 className="font-display text-lg font-bold text-slate-900">{t.subjects.languages}</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {languages.map((subject) => {
               const isSelected = selected.includes(subject.name);
@@ -403,8 +450,12 @@ export const SubjectCombinationView: React.FC<SubjectCombinationViewProps> = ({
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="font-semibold text-base text-slate-900">{subject.name}</div>
-                    <div className="mt-0.5 text-xs text-slate-600 leading-snug">{subject.subtitle}</div>
+                    <div className="font-semibold text-base text-slate-900">
+                      {getLocalizedSubjectName(subject.name, language)}
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-600 leading-snug">
+                      {getLocalizedSubjectSubtitle(subject.name, subject.subtitle, language)}
+                    </div>
                   </div>
                   <span
                     className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 mt-0.5 ${
@@ -423,7 +474,7 @@ export const SubjectCombinationView: React.FC<SubjectCombinationViewProps> = ({
       )}
 
       <section className="space-y-3">
-        <h2 className="font-display text-lg font-bold text-slate-900">Core &amp; Elective Subjects</h2>
+        <h2 className="font-display text-lg font-bold text-slate-900">{t.subjects.coreElectives}</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {coreAndElectives.map((subject) => {
             const isSelected = selected.includes(subject.name);
@@ -440,8 +491,12 @@ export const SubjectCombinationView: React.FC<SubjectCombinationViewProps> = ({
                 }`}
               >
                 <div className="min-w-0">
-                  <div className="font-semibold text-base text-slate-900">{subject.name}</div>
-                  <div className="mt-0.5 text-xs text-slate-600 leading-snug">{subject.subtitle}</div>
+                  <div className="font-semibold text-base text-slate-900">
+                    {getLocalizedSubjectName(subject.name, language)}
+                  </div>
+                  <div className="mt-0.5 text-xs text-slate-600 leading-snug">
+                    {getLocalizedSubjectSubtitle(subject.name, subject.subtitle, language)}
+                  </div>
                 </div>
                 <span
                   className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 mt-0.5 ${
@@ -464,7 +519,7 @@ export const SubjectCombinationView: React.FC<SubjectCombinationViewProps> = ({
           onClick={() => setSelected(pool.map((s) => s.name))}
           className="text-sm font-medium text-slate-600 hover:text-slate-900 underline underline-offset-4 cursor-pointer"
         >
-          Select all subjects
+          {t.subjects.selectAll}
         </button>
 
         <button
@@ -474,7 +529,7 @@ export const SubjectCombinationView: React.FC<SubjectCombinationViewProps> = ({
           className="min-h-[48px] inline-flex items-center justify-center gap-2 px-7 py-3 rounded-xl bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#1E40AF] active:scale-[0.99] transition-all disabled:opacity-45 cursor-pointer"
         >
           <Lock className="w-4 h-4" />
-          <span>Confirm &amp; lock subjects ({selected.length})</span>
+          <span>{t.subjects.confirmLock(selected.length)}</span>
         </button>
       </div>
     </div>
@@ -484,6 +539,7 @@ export const SubjectCombinationView: React.FC<SubjectCombinationViewProps> = ({
 interface SubjectListViewProps {
   level: AcademicLevel;
   stream: StreamType;
+  language?: string;
   selectedSemester?: string | null;
   selectedSubjectNames?: string[] | null;
   isCombinationLocked?: boolean;
@@ -492,11 +548,13 @@ interface SubjectListViewProps {
   onChangeCombination?: () => void;
   onSelectSubject: (subjectName: string) => void;
   onTakeExam: (subjectName: string) => void;
+  onOpenMapPointing?: (mapSubject: 'Geography' | 'History') => void;
 }
 
 export const SubjectListView: React.FC<SubjectListViewProps> = ({
   level,
   stream,
+  language = 'en',
   selectedSemester,
   selectedSubjectNames,
   isCombinationLocked,
@@ -505,7 +563,9 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
   onChangeCombination,
   onSelectSubject,
   onTakeExam,
+  onOpenMapPointing,
 }) => {
+  const t = getAppStrings(language);
   const [confirmingUnlock, setConfirmingUnlock] = useState(false);
   const fullPool = getSubjectsFor(level, stream);
   const subjects =
@@ -521,6 +581,7 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
       : getDefaultSemesterForLevel(level);
   const subtitle = stream && stream !== 'None' ? `${level} · ${stream}` : level;
   const isHigherSecondary = level === 'Class 11' || level === 'Class 12';
+  const showMapIntegration = level !== 'JEE' && level !== 'NEET' && Boolean(onOpenMapPointing);
 
   return (
     <div className="space-y-6">
@@ -531,7 +592,7 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
           className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 text-sm font-medium hover:bg-slate-50 transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
+          <span>{t.nav.back}</span>
         </button>
 
         {isHigherSecondary && (isCombinationLocked || onChangeCombination) && (
@@ -539,7 +600,7 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
             {isCombinationLocked && (
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Combination locked</span>
+                <span>{t.subjects.locked}</span>
               </span>
             )}
             {onChangeCombination && !confirmingUnlock && (
@@ -549,7 +610,7 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
                 className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:text-[#1D4ED8] hover:border-[#1D4ED8]/40 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Change combination</span>
+                <span>{t.subjects.changeCombo}</span>
               </button>
             )}
           </div>
@@ -563,7 +624,7 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
           className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <p className="text-sm text-amber-900">
-            Unlock your {level} combination to change your stream or selected subjects?
+            {t.subjects.unlockPrompt(level)}
           </p>
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -571,7 +632,7 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
               onClick={() => setConfirmingUnlock(false)}
               className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-white border border-amber-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
             >
-              Cancel
+              {t.subjects.cancel}
             </button>
             <button
               type="button"
@@ -582,7 +643,7 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
               className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#1D4ED8] text-white text-xs font-semibold hover:bg-[#1E40AF] cursor-pointer"
             >
               <Unlock className="w-3.5 h-3.5" />
-              <span>Unlock &amp; change</span>
+              <span>{t.subjects.unlockChange}</span>
             </button>
           </div>
         </div>
@@ -592,11 +653,13 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
         <div>
           <p className="text-sm font-medium text-[#1D4ED8]">
             {subtitle}
-            {activeSemester ? ` · ${activeSemester}` : ''}
+            {activeSemester ? ` · ${t.subjects.semester} ${activeSemester.replace(/\D+/g, '')}` : ''}
           </p>
-          <h1 className="mt-1 font-display text-3xl font-bold text-slate-900">Your Subjects</h1>
+          <h1 className="mt-1 font-display text-3xl font-bold text-slate-900">
+            {t.subjects.yourSubjects}
+          </h1>
           <p className="mt-2 text-sm text-slate-600">
-            Open a subject to view its syllabus and ask doubts with voice explanations, or take a fresh practice exam.
+            {t.subjects.subtitle}
           </p>
         </div>
 
@@ -609,6 +672,7 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
             {semesters.map((sem) => {
               const isSelected = activeSemester === sem;
               const isMcq = sem === 'Semester 1' || sem === 'Semester 3';
+              const semNum = sem.replace(/\D+/g, '');
               return (
                 <button
                   key={sem}
@@ -622,7 +686,7 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {sem} · {isMcq ? 'MCQ' : 'Descriptive'}
+                  {t.subjects.semester} {semNum} · {isMcq ? t.subjects.mcq : t.subjects.descriptive}
                 </button>
               );
             })}
@@ -631,39 +695,62 @@ export const SubjectListView: React.FC<SubjectListViewProps> = ({
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {displayedSubjects.map((subject) => (
-          <div
-            key={subject.id}
-            className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between"
-          >
-            <div>
-              <p className="text-xs font-medium text-slate-500">{subject.category}</p>
-              <h2 className="mt-1 font-display text-xl font-bold text-slate-900">
-                {subject.name}
-              </h2>
-              <p className="mt-2 text-sm text-slate-600 leading-relaxed">{subject.subtitle}</p>
-            </div>
+        {displayedSubjects.map((subject) => {
+          const isGeo = isGeographySubject(subject.name);
+          const isHist = isHistorySubject(subject.name);
+          const hasMap = showMapIntegration && (isGeo || isHist);
+          const mapSubject: 'Geography' | 'History' = isHist ? 'History' : 'Geography';
+          const displayName = getLocalizedSubjectName(subject.name, language);
+          const displaySubtitle = getLocalizedSubjectSubtitle(subject.name, subject.subtitle, language);
+          const displayCategory = getLocalizedCategory(subject.category, language);
 
-            <div className="mt-6 pt-4 border-t border-slate-100 flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => onSelectSubject(subject.name)}
-                className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1D4ED8] text-white text-sm font-medium hover:bg-[#1E40AF] transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <BookOpen className="w-4 h-4" />
-                <span>Ask doubt</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onTakeExam(subject.name)}
-                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <FileCheck2 className="w-4 h-4" />
-                <span>Take Exam</span>
-              </button>
+          return (
+            <div
+              key={subject.id}
+              className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between"
+            >
+              <div>
+                <p className="text-xs font-medium text-slate-500">{displayCategory}</p>
+                <h2 className="mt-1 font-display text-xl font-bold text-slate-900">
+                  {displayName}
+                </h2>
+                <p className="mt-2 text-sm text-slate-600 leading-relaxed">{displaySubtitle}</p>
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-slate-100 space-y-2.5">
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onSelectSubject(subject.name)}
+                    className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1D4ED8] text-white text-sm font-medium hover:bg-[#1E40AF] transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    <span>{t.subjects.askDoubt}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onTakeExam(subject.name)}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 text-slate-800 text-sm font-medium hover:bg-slate-200 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <FileCheck2 className="w-4 h-4" />
+                    <span>{t.subjects.takeExam}</span>
+                  </button>
+                </div>
+
+                {hasMap && onOpenMapPointing && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenMapPointing(mapSubject)}
+                    className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-xs sm:text-sm font-semibold hover:bg-blue-100 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Map className="w-4 h-4 shrink-0" />
+                    <span>{t.subjects.mapPointing}</span>
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

@@ -1,10 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, BookOpen, FileCheck2, Search, Send, Volume2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, FileCheck2, Map, Search, Send, Volume2 } from 'lucide-react';
 import {
   getEffectiveLanguageCode,
   getLanguageByCode,
   getSubjectSamplePrompts,
   isBengaliSubject,
+  isEnglishSubject,
+  isGeographySubject,
+  isHistorySubject,
 } from '../data/curriculum';
 import {
   getLocalizedSubjectName,
@@ -15,6 +18,7 @@ import {
   getSemestersForLevel,
   getSubjectSyllabus,
 } from '../data/syllabus';
+import { getAppStrings, getLocalizedSamplePrompts } from '../lib/i18n';
 import { AcademicLevel, StreamType, StudyHistoryEntry } from '../types';
 
 interface SubjectChatViewProps {
@@ -27,6 +31,7 @@ interface SubjectChatViewProps {
   onBack: () => void;
   onSemesterChange?: (semester: string) => void;
   onTakeExam: () => void;
+  onOpenMapPointing?: (mapSubject: 'Geography' | 'History') => void;
   onSendQuestion: (question: string) => void;
   onOpenHistoryEntry: (entry: StudyHistoryEntry) => void;
 }
@@ -41,6 +46,7 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
   onBack,
   onSemesterChange,
   onTakeExam,
+  onOpenMapPointing,
   onSendQuestion,
   onOpenHistoryEntry,
 }) => {
@@ -49,9 +55,19 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
   const effectiveLangCode = getEffectiveLanguageCode(subject, language);
   const langInfo = getLanguageByCode(effectiveLangCode);
   const bengaliLocked = isBengaliSubject(subject);
+  const englishLocked = isEnglishSubject(subject);
+  const isGeo = isGeographySubject(subject);
+  const isHist = isHistorySubject(subject);
+  const hasMapPointing = (isGeo || isHist) && level !== 'JEE' && level !== 'NEET' && Boolean(onOpenMapPointing);
+  const mapSubject: 'Geography' | 'History' = isHist ? 'History' : 'Geography';
   const ui = getSubjectUiStrings(effectiveLangCode);
+  const appStrings = getAppStrings(effectiveLangCode);
   const displaySubject = getLocalizedSubjectName(subject, effectiveLangCode);
-  const samples = getSubjectSamplePrompts(subject, level);
+  const samples = getLocalizedSamplePrompts(
+    subject,
+    getSubjectSamplePrompts(subject, level),
+    effectiveLangCode,
+  );
 
   const semesters = getSemestersForLevel(level);
   const activeSemester =
@@ -113,14 +129,26 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
           <span>{ui.back}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onTakeExam}
-          className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <FileCheck2 className="w-4 h-4" />
-          <span>{ui.takeExam}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {hasMapPointing && onOpenMapPointing && (
+            <button
+              type="button"
+              onClick={() => onOpenMapPointing(mapSubject)}
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-sm font-semibold hover:bg-blue-100 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Map className="w-4 h-4" />
+              <span>{appStrings.subjects.mapPointing}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onTakeExam}
+            className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <FileCheck2 className="w-4 h-4" />
+            <span>{ui.takeExam}</span>
+          </button>
+        </div>
       </div>
 
       {/* Semester Selector for Class 11 & 12 */}
@@ -162,7 +190,9 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
         <p className="mt-2 text-sm text-slate-600 leading-relaxed">
           {bengaliLocked
             ? ui.subtitleBengaliLocked
-            : ui.subtitle(langInfo.nativeLabel)}
+            : englishLocked
+              ? appStrings.chatExtras.englishLockedNote
+              : ui.subtitle(langInfo.nativeLabel)}
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
@@ -179,7 +209,9 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
             placeholder={
               bengaliLocked
                 ? ui.placeholderBengaliLocked
-                : ui.placeholder(displaySubject, langInfo.nativeLabel)
+                : englishLocked
+                  ? appStrings.chatExtras.englishLockedPlaceholder
+                  : ui.placeholder(displaySubject, langInfo.nativeLabel)
             }
             className="w-full p-4 rounded-xl border border-slate-300 bg-slate-50/60 text-slate-900 text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8] focus:bg-white resize-none"
           />
@@ -190,7 +222,9 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
               <span>
                 {bengaliLocked
                   ? ui.voiceHintBengaliLocked
-                  : ui.voiceHint(langInfo.nativeLabel)}
+                  : englishLocked
+                    ? appStrings.chatExtras.englishLockedVoice
+                    : ui.voiceHint(langInfo.nativeLabel)}
               </span>
             </span>
 
@@ -224,6 +258,33 @@ export const SubjectChatView: React.FC<SubjectChatViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* Featured Map Pointing Banner inside Geography & History */}
+      {hasMapPointing && onOpenMapPointing && (
+        <section className="bg-[#EFF6FF] border border-[#BFDBFE] rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-white border border-[#BFDBFE] flex items-center justify-center text-[#1D4ED8] shrink-0">
+              <Map className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                {appStrings.chatExtras.mapPracticeBannerTitle}
+              </h2>
+              <p className="mt-0.5 text-sm text-slate-700 leading-relaxed">
+                {appStrings.chatExtras.mapPracticeBannerDesc}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenMapPointing(mapSubject)}
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#1E40AF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <span>{appStrings.chatExtras.openMapPointing}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </section>
+      )}
 
       {/* Prescribed Syllabus Card (WBBSE / WBCHSE / JEE / NEET) */}
       {syllabus && (

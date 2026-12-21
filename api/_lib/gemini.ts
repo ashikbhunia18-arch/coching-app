@@ -116,6 +116,11 @@ function isBengaliSubject(subject: string): boolean {
   return s.includes('bengali') || s.includes('bangla') || s.includes('বাংলা');
 }
 
+function isEnglishSubject(subject: string): boolean {
+  const s = (subject || '').toLowerCase().trim();
+  return s === 'english' || s.startsWith('english ') || s.includes('(english)');
+}
+
 const SUPPORTED_LANG_CODES = new Set([
   'bn', 'en', 'hi', 'es', 'ar', 'fr', 'de', 'pt', 'ru',
   'ja', 'ko', 'zh', 'ta', 'te', 'mr', 'ur', 'it', 'tr',
@@ -126,7 +131,13 @@ function detectSpeechLangFromText(
   requestedSpeechLang: string,
   subject: string,
 ): { speechLang: string; langName: string } {
-  if (isBengaliSubject(subject) || /[\u0980-\u09FF]/.test(text)) {
+  if (isBengaliSubject(subject)) {
+    return { speechLang: 'bn-IN', langName: 'Bengali' };
+  }
+  if (isEnglishSubject(subject)) {
+    return { speechLang: 'en-US', langName: 'English' };
+  }
+  if (/[\u0980-\u09FF]/.test(text)) {
     return { speechLang: 'bn-IN', langName: 'Bengali' };
   }
   if (/[\u0900-\u097F]/.test(text)) {
@@ -196,6 +207,13 @@ function resolveResponseLanguage(subject: string, requestedLang: string): {
       languageLabel: 'Bengali (বাংলা)',
       forceBengaliRule:
         'MANDATORY BENGALI SCRIPT RULE: This is the Bengali (বাংলা) subject. Regardless of any other selected app language or if the student typed in English/Banglish letters, you MUST write EVERY single word strictly in Bengali script (বাংলা). Never reply in English.',
+    };
+  }
+  if (isEnglishSubject(subject)) {
+    return {
+      languageLabel: 'English',
+      forceBengaliRule:
+        'MANDATORY ENGLISH LANGUAGE RULE: This is the English subject. Regardless of any other selected app language or if the student typed in Bengali/Hindi letters, you MUST write EVERY single word strictly in clear English.',
     };
   }
   const clean = sanitizeString(requestedLang, 60) || 'English';

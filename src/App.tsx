@@ -16,12 +16,14 @@ import {
   SubjectCombinationView,
   SubjectListView,
 } from './components/HomeAndCurriculum';
+import { MapPointingView } from './components/map/MapPointingView';
 import { NavigationShell } from './components/NavigationShell';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProfileView } from './components/ProfileView';
 import { SolutionView } from './components/SolutionView';
 import { SubjectChatView } from './components/SubjectChatView';
 import { getEffectiveLanguageCode, getLanguageByCode } from './data/curriculum';
+import { getLocalizedSubjectName } from './data/subjectUiText';
 import {
   getDefaultSemesterForLevel,
   getSubjectSyllabus,
@@ -39,6 +41,7 @@ import {
   saveStudyHistory,
   updateUserProfile,
 } from './lib/firestoreService';
+import { getAppStrings } from './lib/i18n';
 import { stopAllSpeech } from './lib/speech';
 import {
   clearLockedSubjectCombination,
@@ -75,26 +78,33 @@ const INITIAL_ROUTE: RouteState = {
   activeSolution: null,
 };
 
-function getPageTitle(route: RouteState): string {
+function getPageTitle(route: RouteState, language: string): string {
+  const t = getAppStrings(language);
   switch (route.screen) {
     case 'stream_select':
-      return route.selectedTrack || 'Choose Category';
+      return route.selectedTrack || t.subjects.chooseCategory;
     case 'subject_combo':
-      return route.selectedStream ? `${route.selectedStream} Subjects` : 'Subject Combination';
+      return route.selectedStream ? `${route.selectedStream}` : t.subjects.chooseCombo;
     case 'subjects':
-      return route.selectedTrack || 'Subjects';
+      return route.selectedTrack || t.subjects.yourSubjects;
     case 'chat':
-      return route.selectedSubject || 'Ask Doubt';
+      return route.selectedSubject
+        ? getLocalizedSubjectName(route.selectedSubject, getEffectiveLanguageCode(route.selectedSubject, language))
+        : t.subjects.askDoubt;
     case 'solution':
-      return 'Solution';
+      return t.solution.onlySolution;
     case 'exam':
-      return route.selectedSubject ? `${route.selectedSubject} Exam` : 'Exam';
+      return route.selectedSubject
+        ? `${getLocalizedSubjectName(route.selectedSubject, getEffectiveLanguageCode(route.selectedSubject, language))} ${t.exam.examSuffix}`
+        : t.subjects.takeExam;
+    case 'map_pointing':
+      return t.nav.maps;
     case 'history':
-      return 'Study History';
+      return t.nav.history;
     case 'profile':
-      return 'Profile';
+      return t.nav.profile;
     case 'admin':
-      return 'Admin Panel';
+      return t.nav.admin;
     default:
       return 'VidyaPath';
   }
@@ -458,7 +468,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
-  const resetToTab = useCallback((screen: 'home' | 'history' | 'profile' | 'admin') => {
+  const resetToTab = useCallback((screen: 'home' | 'map_pointing' | 'history' | 'profile' | 'admin') => {
     stopAllSpeech();
     if (screen === 'home') {
       setRouteStack([INITIAL_ROUTE]);
@@ -939,20 +949,29 @@ export default function App() {
           resetToTab(tab);
         }}
         onBack={goBack}
-        pageTitle={getPageTitle(currentRoute)}
+        pageTitle={getPageTitle(currentRoute, language)}
       >
         {currentRoute.screen === 'home' && (
           <HomeView
             profile={profile}
+            language={language}
             onSelectLevel={handleSelectLevel}
             onOpenMyTrack={handleOpenMyTrack}
             onOpenHistory={() => resetToTab('history')}
+            onOpenMapPointing={() =>
+              pushRoute({
+                screen: 'map_pointing',
+                selectedTrack: profile.academicLevel,
+                selectedMapSubject: 'Geography',
+              })
+            }
           />
         )}
 
         {currentRoute.screen === 'stream_select' && (
           <StreamSelectView
             level={activeLevel}
+            language={language}
             onBack={goBack}
             onSelectStream={(stream) =>
               pushRoute({
@@ -968,6 +987,7 @@ export default function App() {
           <SubjectCombinationView
             level={activeLevel}
             stream={activeStream}
+            language={language}
             initialSelected={
               getEffectiveLockedCombo(activeLevel)?.subjects ??
               loadSubjectCombination(userKey, activeLevel, activeStream)
@@ -1017,6 +1037,7 @@ export default function App() {
             <SubjectListView
               level={activeLevel}
               stream={(lockedCombo?.stream as StreamType) || activeStream}
+              language={language}
               selectedSemester={activeSemester}
               selectedSubjectNames={
                 lockedCombo
@@ -1056,6 +1077,15 @@ export default function App() {
                   selectedSubject: subjectName,
                 })
               }
+              onOpenMapPointing={(mapSubj) =>
+                pushRoute({
+                  screen: 'map_pointing',
+                  selectedTrack: activeLevel,
+                  selectedStream: (lockedCombo?.stream as StreamType) || activeStream,
+                  selectedSemester: activeSemester,
+                  selectedMapSubject: mapSubj,
+                })
+              }
             />
           );
         })()}
@@ -1077,6 +1107,16 @@ export default function App() {
                 selectedStream: activeStream,
                 selectedSemester: activeSemester,
                 selectedSubject: activeSubject,
+              })
+            }
+            onOpenMapPointing={(mapSubj) =>
+              pushRoute({
+                screen: 'map_pointing',
+                selectedTrack: activeLevel,
+                selectedStream: activeStream,
+                selectedSemester: activeSemester,
+                selectedSubject: activeSubject,
+                selectedMapSubject: mapSubj,
               })
             }
             onSendQuestion={handleSendQuestion}
@@ -1129,11 +1169,22 @@ export default function App() {
           />
         )}
 
+        {currentRoute.screen === 'map_pointing' && (
+          <MapPointingView
+            key={`map_${activeLevel}_${currentRoute.selectedMapSubject || 'Geography'}`}
+            defaultLevel={activeLevel}
+            defaultSubject={currentRoute.selectedMapSubject || 'Geography'}
+            language={language}
+            onBack={goBack}
+          />
+        )}
+
         {currentRoute.screen === 'history' && (
           <HistoryView
             doubts={doubts}
             exams={exams}
             loading={historyLoading}
+            language={language}
             onOpenDoubt={handleOpenHistoryEntry}
             onDeleteDoubt={handleDeleteDoubt}
           />
@@ -1142,6 +1193,7 @@ export default function App() {
         {currentRoute.screen === 'profile' && (
           <ProfileView
             profile={profile}
+            language={language}
             lockedStreamForLevel={(lvl) => {
               const locked = getEffectiveLockedCombo(lvl);
               return locked ? (locked.stream as StreamType) : null;

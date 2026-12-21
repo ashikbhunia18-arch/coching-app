@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Loader2, RefreshCw, Search } from 'lucide-react';
-import { adminListAllExamResults, adminListAllUsers } from '../lib/firestoreService';
-import { ExamResult, UserProfile } from '../types';
+import { CheckCircle2, Loader2, RefreshCw, Search, Trash2 } from 'lucide-react';
+import {
+  adminDeleteUser,
+  adminListAllExamResults,
+  adminListAllUsers,
+} from '../lib/firestoreService';
+import { ADMIN_EMAIL, ExamResult, UserProfile } from '../types';
 
 function formatDateTime(iso?: string): string {
   if (!iso) return '—';
@@ -23,6 +27,9 @@ export const AdminPanelView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingUid, setConfirmingUid] = useState<string | null>(null);
+  const [deletingUid, setDeletingUid] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -48,6 +55,30 @@ export const AdminPanelView: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const handleRemoveUser = async (user: UserProfile) => {
+    if (user.email === ADMIN_EMAIL) return;
+    setDeletingUid(user.uid);
+    setError(null);
+    setNotice(null);
+    try {
+      const { deletedHistory, deletedExams } = await adminDeleteUser(user.uid);
+      setUsers((prev) => prev.filter((u) => u.uid !== user.uid));
+      setExams((prev) => prev.filter((e) => e.userId !== user.uid));
+      setConfirmingUid(null);
+      setNotice(
+        `Removed ${user.nickname || user.email} (${deletedHistory} history items & ${deletedExams} exam results cleared). To permanently block their Google account sign-in, delete or disable it in Firebase Console → Authentication → Users.`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to remove this user right now. Please try again.',
+      );
+    } finally {
+      setDeletingUid(null);
+    }
+  };
 
   const avgScore =
     exams.length > 0
@@ -164,6 +195,16 @@ export const AdminPanelView: React.FC = () => {
         </div>
       )}
 
+      {!loading && notice && (
+        <div
+          role="status"
+          className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-start gap-2.5 text-sm text-emerald-900"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+          <span>{notice}</span>
+        </div>
+      )}
+
       {!loading && error && (
         <div className="bg-white border border-red-200 rounded-2xl p-6 text-sm text-red-700">
           {error}
@@ -173,7 +214,7 @@ export const AdminPanelView: React.FC = () => {
       {!loading && !error && tab === 'users' && (
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[740px]">
+            <table className="w-full text-left border-collapse min-w-[880px]">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
                   <th className="py-3.5 px-4">Nickname</th>
@@ -182,33 +223,80 @@ export const AdminPanelView: React.FC = () => {
                   <th className="py-3.5 px-4 text-right">Age</th>
                   <th className="py-3.5 px-4">School / Institute Name</th>
                   <th className="py-3.5 px-4">Login Time</th>
+                  <th className="py-3.5 px-4 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {filteredUsers.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-slate-500">
+                    <td colSpan={7} className="py-10 text-center text-slate-500">
                       No matching users found.
                     </td>
                   </tr>
                 ) : (
-                  filteredUsers.map((u) => (
-                    <tr key={u.uid} className="hover:bg-slate-50/50">
-                      <td className="py-3.5 px-4 font-medium text-slate-900">{u.nickname}</td>
-                      <td className="py-3.5 px-4 text-slate-600 font-mono text-xs">{u.email}</td>
-                      <td className="py-3.5 px-4 text-slate-800">
-                        {u.academicLevel}
-                        {u.stream && u.stream !== 'None' ? ` · ${u.stream}` : ''}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700">
-                        {u.age}
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-700">{u.schoolName}</td>
-                      <td className="py-3.5 px-4 text-slate-500 text-xs whitespace-nowrap tabular-nums">
-                        {formatDateTime(u.loginTime)}
-                      </td>
-                    </tr>
-                  ))
+                  filteredUsers.map((u) => {
+                    const isSelfAdmin = u.email === ADMIN_EMAIL;
+                    const isConfirming = confirmingUid === u.uid;
+                    const isDeleting = deletingUid === u.uid;
+                    return (
+                      <tr key={u.uid} className="hover:bg-slate-50/50">
+                        <td className="py-3.5 px-4 font-medium text-slate-900">{u.nickname}</td>
+                        <td className="py-3.5 px-4 text-slate-600 font-mono text-xs">{u.email}</td>
+                        <td className="py-3.5 px-4 text-slate-800">
+                          {u.academicLevel}
+                          {u.stream && u.stream !== 'None' ? ` · ${u.stream}` : ''}
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700">
+                          {u.age}
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-700">{u.schoolName}</td>
+                        <td className="py-3.5 px-4 text-slate-500 text-xs whitespace-nowrap tabular-nums">
+                          {formatDateTime(u.loginTime)}
+                        </td>
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          {isSelfAdmin ? (
+                            <span className="text-xs font-medium text-slate-400">Admin</span>
+                          ) : isConfirming ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => setConfirmingUid(null)}
+                                className="min-h-[32px] px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => handleRemoveUser(u)}
+                                className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 cursor-pointer disabled:opacity-60"
+                              >
+                                {isDeleting ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                )}
+                                <span>{isDeleting ? 'Removing...' : 'Confirm remove'}</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmingUid(u.uid);
+                                setNotice(null);
+                              }}
+                              className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 cursor-pointer transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Remove</span>
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
