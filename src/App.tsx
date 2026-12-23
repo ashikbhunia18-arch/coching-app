@@ -30,7 +30,12 @@ import {
   getSubjectSyllabus,
   serializeSyllabusContext,
 } from './data/syllabus';
-import { auth, googleProvider } from './firebase';
+import {
+  auth,
+  browserPopupRedirectResolver,
+  googleProvider,
+  warmUpGoogleAuth,
+} from './firebase';
 import { apiUrl } from './lib/api';
 import {
   adminSyncAllUsersToLeaderboard,
@@ -133,15 +138,6 @@ function getPageTitle(route: RouteState, language: string): string {
   }
 }
 
-function isInIframe(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.self !== window.top;
-  } catch {
-    return true;
-  }
-}
-
 function isCapacitorWebView(): boolean {
   if (typeof window === 'undefined') return false;
   const { protocol, hostname, port } = window.location;
@@ -175,7 +171,7 @@ function mapGoogleAuthError(err: unknown): string {
     case 'auth/popup-blocked':
       return isCapacitorWebView()
         ? 'Android WebView blocks Google Sign-In popups. Open https://coching-app-tawny.vercel.app in Chrome (or install the VidyaPath web/TWA app) to sign in with Google.'
-        : 'Your browser blocked the Google Sign-In popup. Click the popup-blocked icon in the browser address bar, choose "Always allow pop-ups" for this site, and click Continue with Google again. (auth/popup-blocked)';
+        : 'Chrome/Browser blocked the Google Sign-In popup. Check Chrome Settings → Privacy and security → Site settings → Pop-ups and redirects → Allow this site (or temporarily disable popup/ad blocker extensions), then click Continue with Google again. (auth/popup-blocked)';
     case 'auth/operation-not-supported-in-this-environment':
       return 'Google Sign-In is blocked in this browser mode (e.g. strict privacy or WebView). Open this link directly in regular Chrome or Edge. (auth/operation-not-supported-in-this-environment)';
     case 'auth/unauthorized-domain': {
@@ -242,6 +238,7 @@ export default function App() {
   // Firebase Auth state listener (Google Login)
   useEffect(() => {
     saveGuestMode(false);
+    warmUpGoogleAuth();
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFbUser(user);
@@ -645,7 +642,7 @@ export default function App() {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
       if (result.user) {
         setAuthError(null);
         setRouteStack([INITIAL_ROUTE]);

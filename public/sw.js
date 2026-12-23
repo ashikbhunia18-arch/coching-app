@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vidyapath-pwa-v6';
+const CACHE_NAME = 'vidyapath-pwa-v7';
 
 const APP_SHELL_ASSETS = [
   '/',

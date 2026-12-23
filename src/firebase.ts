@@ -1,5 +1,9 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  browserPopupRedirectResolver,
+  getAuth,
+  GoogleAuthProvider,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -8,6 +12,25 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+export { browserPopupRedirectResolver };
+
+let authWarmupStarted = false;
+export function warmUpGoogleAuth(): void {
+  if (authWarmupStarted || typeof window === 'undefined') return;
+  authWarmupStarted = true;
+  try {
+    const resolver = browserPopupRedirectResolver as unknown as {
+      _initialize?: (a: unknown) => Promise<unknown>;
+    };
+    if (typeof resolver._initialize === 'function') {
+      resolver._initialize(auth).catch(() => {
+        authWarmupStarted = false;
+      });
+    }
+  } catch {
+    authWarmupStarted = false;
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',
