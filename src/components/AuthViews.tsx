@@ -145,7 +145,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
 interface ProfileSetupViewProps {
   email: string;
-  initialNickname: string;
+  initialNickname?: string;
   language: string;
   onSubmit: (data: {
     nickname: string;
@@ -160,16 +160,15 @@ interface ProfileSetupViewProps {
 
 export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
   email,
-  initialNickname,
   onSubmit,
   saving,
   error,
 }) => {
-  const [nickname, setNickname] = useState(initialNickname || '');
-  const [age, setAge] = useState('15');
+  const [nickname, setNickname] = useState('');
+  const [age, setAge] = useState('');
   const [schoolName, setSchoolName] = useState('');
-  const [academicLevel, setAcademicLevel] = useState<AcademicLevel>('Class 10');
-  const [stream, setStream] = useState<StreamType>('Pure Science');
+  const [academicLevel, setAcademicLevel] = useState<AcademicLevel | ''>('');
+  const [stream, setStream] = useState<StreamType | ''>('');
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const needsStream = academicLevel === 'Class 11' || academicLevel === 'Class 12';
@@ -182,7 +181,7 @@ export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
       setValidationError('Please enter your nickname.');
       return;
     }
-    if (!Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 100) {
+    if (!age.trim() || !Number.isFinite(parsedAge) || parsedAge < 4 || parsedAge > 100) {
       setValidationError('Please enter a valid age between 4 and 100.');
       return;
     }
@@ -190,12 +189,20 @@ export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
       setValidationError('Please enter your school or institute name.');
       return;
     }
+    if (!academicLevel) {
+      setValidationError('Please select your class / academic level.');
+      return;
+    }
+    if (needsStream && !stream) {
+      setValidationError('Please select your stream.');
+      return;
+    }
     await onSubmit({
       nickname: nickname.trim(),
       age: Math.round(parsedAge),
       schoolName: schoolName.trim(),
       academicLevel,
-      stream: needsStream ? stream : 'None',
+      stream: needsStream ? (stream as StreamType) : 'None',
     });
   };
 
@@ -218,7 +225,7 @@ export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
             Complete your student profile
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            Signed in as <span className="font-medium text-slate-900">{email}</span>. We use this to show the right subjects and exam difficulty for you.
+            Signed in as <span className="font-medium text-slate-900">{email}</span>. Please fill in your details below to get started.
           </p>
         </div>
 
@@ -235,7 +242,7 @@ export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
                 maxLength={60}
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
-                placeholder="e.g. Aarav"
+                placeholder="Enter your name"
                 className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8]"
               />
             </div>
@@ -252,6 +259,7 @@ export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
                 max={100}
                 value={age}
                 onChange={(e) => setAge(e.target.value)}
+                placeholder="Age"
                 className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8]"
               />
             </div>
@@ -268,7 +276,7 @@ export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
               maxLength={120}
               value={schoolName}
               onChange={(e) => setSchoolName(e.target.value)}
-              placeholder="e.g. St. Xavier’s High School / Coaching Institute"
+              placeholder="Enter your school or institute name"
               className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8]"
             />
           </div>
@@ -279,12 +287,24 @@ export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
             </label>
             <select
               id="setup-level"
+              required
               value={academicLevel}
-              onChange={(e) => setAcademicLevel(e.target.value as AcademicLevel)}
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8]"
+              onChange={(e) => {
+                const next = e.target.value as AcademicLevel | '';
+                setAcademicLevel(next);
+                if (next !== 'Class 11' && next !== 'Class 12') {
+                  setStream('');
+                }
+              }}
+              className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8] ${
+                academicLevel ? 'text-slate-900' : 'text-slate-400'
+              }`}
             >
+              <option value="" disabled>
+                Select class / academic level
+              </option>
               {ACADEMIC_LEVELS.map((lvl) => (
-                <option key={lvl} value={lvl}>
+                <option key={lvl} value={lvl} className="text-slate-900">
                   {lvl}
                 </option>
               ))}
@@ -298,12 +318,18 @@ export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
               </label>
               <select
                 id="setup-stream"
+                required
                 value={stream}
-                onChange={(e) => setStream(e.target.value as StreamType)}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8]"
+                onChange={(e) => setStream(e.target.value as StreamType | '')}
+                className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8] ${
+                  stream ? 'text-slate-900' : 'text-slate-400'
+                }`}
               >
+                <option value="" disabled>
+                  Select stream
+                </option>
                 {STREAMS.map((s) => (
-                  <option key={s.id} value={s.id}>
+                  <option key={s.id} value={s.id} className="text-slate-900">
                     {s.title}
                   </option>
                 ))}

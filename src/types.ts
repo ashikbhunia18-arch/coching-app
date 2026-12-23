@@ -37,6 +37,8 @@ export interface UserProfile {
   stream: StreamType;
   preferredLanguage: string;
   loginTime: string;
+  createdAtIso?: string;
+  updatedAtIso?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

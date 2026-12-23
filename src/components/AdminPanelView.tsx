@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   BookOpen,
+  Calendar,
   CheckCircle2,
   ClipboardList,
   Clock,
@@ -26,6 +27,7 @@ import {
 import {
   adminDeleteUser,
   adminListAllExamResults,
+  adminListAllStudyHistory,
   adminListAllUsers,
   adminListRecentActivityLogs,
   adminListUserStudyHistory,
@@ -50,7 +52,27 @@ type ActivityFilterGroup =
   | 'exams'
   | 'profile';
 
-function formatDateTime(iso?: string): string {
+type DateFilterPreset = 'all' | 'today' | 'yesterday' | '7d' | '30d' | 'custom';
+
+interface TimelineItem extends ActivityLog {
+  source: 'live' | 'signup' | 'login' | 'history' | 'exam';
+}
+
+function formatFullDateTime(iso?: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+function formatDateTimeShort(iso?: string): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -63,15 +85,34 @@ function formatDateTime(iso?: string): string {
   });
 }
 
-function formatTimeOnly(iso?: string): string {
-  if (!iso) return '—';
+function formatDayKey(iso?: string): string {
+  if (!iso) return 'unknown';
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
+  if (Number.isNaN(d.getTime())) return 'unknown';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatDayHeader(dayKey: string): string {
+  if (dayKey === 'unknown') return 'Earlier Records';
+  const [y, m, day] = dayKey.split('-').map(Number);
+  const d = new Date(y, (m || 1) - 1, day || 1);
+  if (Number.isNaN(d.getTime())) return dayKey;
+  const now = new Date();
+  const todayKey = formatDayKey(now.toISOString());
+  const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const yestKey = formatDayKey(yest.toISOString());
+  const dateLabel = d.toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
   });
+  if (dayKey === todayKey) return `Today — ${dateLabel}`;
+  if (dayKey === yestKey) return `Yesterday — ${dateLabel}`;
+  return dateLabel;
 }
 
 function formatRelative(iso?: string): string {
@@ -83,7 +124,7 @@ function formatRelative(iso?: string): string {
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
   if (diffSec < 604800) return `${Math.floor(diffSec / 86400)}d ago`;
-  return formatDateTime(iso);
+  return formatDateTimeShort(iso);
 }
 
 function isRecentlyOnline(iso?: string): boolean {
@@ -95,14 +136,13 @@ function isRecentlyOnline(iso?: string): boolean {
 
 function isToday(iso?: string): boolean {
   if (!iso) return false;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return false;
-  const now = new Date();
-  return (
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate()
-  );
+  return formatDayKey(iso) === formatDayKey(new Date().toISOString());
+}
+
+function toTimestampMs(iso?: string): number {
+  if (!iso) return 0;
+  const t = new Date(iso).getTime();
+  return Number.isNaN(t) ? 0 : t;
 }
 
 function getScreenDisplayName(screen: string): string {
@@ -150,7 +190,7 @@ function getActionMeta(action: ActivityAction): {
       };
     case 'login':
       return {
-        label: 'Signed Up / Login',
+        label: 'Login / Joined',
         badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
         icon: LogIn,
         group: 'sessions',
@@ -260,15 +300,19 @@ export const AdminPanelView: React.FC = () => {
   const [tab, setTab] = useState<'activity' | 'users' | 'exams'>('activity');
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [exams, setExams] = useState<ExamResult[]>([]);
+  const [allStudyHistory, setAllStudyHistory] = useState<StudyHistoryEntry[]>([]);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [search, setSearch] = useState('');
   const [actionGroup, setActionGroup] = useState<ActivityFilterGroup>('all');
   const [selectedUserFilter, setSelectedUserFilter] = useState<string>('all');
+  const [datePreset, setDatePreset] = useState<DateFilterPreset>('all');
+  const [customDate, setCustomDate] = useState<string>('');
   const [hideAdminLogs, setHideAdminLogs] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [streamLive, setStreamLive] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [logWarning, setLogWarning] = useState<string | null>(null);
   const [confirmingUid, setConfirmingUid] = useState<string | null>(null);
   const [deletingUid, setDeletingUid] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -282,15 +326,27 @@ export const AdminPanelView: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setLogWarning(null);
     try {
-      const [allUsers, allExams, recentLogs] = await Promise.all([
+      const [allUsers, allExams, allHistory] = await Promise.all([
         adminListAllUsers(),
-        adminListAllExamResults(),
-        adminListRecentActivityLogs(250).catch(() => [] as ActivityLog[]),
+        adminListAllExamResults(500),
+        adminListAllStudyHistory(500).catch(() => [] as StudyHistoryEntry[]),
       ]);
       setUsers(allUsers);
       setExams(allExams);
-      setLogs(recentLogs);
+      setAllStudyHistory(allHistory);
+
+      try {
+        const recentLogs = await adminListRecentActivityLogs(500);
+        setLogs(recentLogs);
+      } catch (logErr) {
+        setLogWarning(
+          logErr instanceof Error
+            ? `Live activity stream unavailable (${logErr.message}). Showing full historical records from login date, questions, and exams.`
+            : 'Live activity stream unavailable. Showing full historical records from login date, questions, and exams.',
+        );
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -312,29 +368,155 @@ export const AdminPanelView: React.FC = () => {
       (liveLogs) => {
         setLogs(liveLogs);
         setStreamLive(true);
+        setLogWarning(null);
       },
       () => {
         setStreamLive(false);
       },
-      250,
+      500,
     );
     return () => unsubscribe();
   }, []);
 
-  const openStudentInspector = useCallback(async (user: UserProfile) => {
-    setInspectUser(user);
-    setDrawerTab('activity');
-    setInspectHistory([]);
-    setInspectHistoryLoading(true);
-    try {
-      const entries = await adminListUserStudyHistory(user.uid);
-      setInspectHistory(entries);
-    } catch {
-      setInspectHistory([]);
-    } finally {
-      setInspectHistoryLoading(false);
+  const userMap = useMemo(() => {
+    const m = new Map<string, UserProfile>();
+    for (const u of users) m.set(u.uid, u);
+    return m;
+  }, [users]);
+
+  /**
+   * Complete unified Day-1 -> Now timeline combining:
+   * 1) Real-time activityLogs (screens, opens, video/voice, maps, profile, logout)
+   * 2) Every user's First Joined / First Login date & time (users.createdAt)
+   * 3) Every user's Latest Login date & time (users.loginTime)
+   * 4) Every historical studyHistory question asked from Day 1 (createdAt)
+   * 5) Every historical examResults submission from Day 1 (createdAt)
+   */
+  const unifiedTimeline = useMemo<TimelineItem[]>(() => {
+    const items: TimelineItem[] = [];
+
+    // 1. Live activity logs
+    for (const log of logs) {
+      items.push({ ...log, source: 'live' });
     }
-  }, []);
+
+    // Helper to avoid duplicating events that already exist in activityLogs within ±2 minutes
+    const hasNearbyLiveEvent = (uid: string, action: ActivityAction, iso: string, detailHint?: string) => {
+      const targetMs = toTimestampMs(iso);
+      if (!targetMs) return false;
+      return logs.some((l) => {
+        if (l.userId !== uid) return false;
+        if (l.action !== action) return false;
+        const diff = Math.abs(toTimestampMs(l.createdAtIso) - targetMs);
+        if (diff > 2 * 60 * 1000) return false;
+        if (detailHint && l.details && !l.details.toLowerCase().includes(detailHint.toLowerCase())) {
+          return false;
+        }
+        return true;
+      });
+    };
+
+    // 2. User First Signup & Latest Login records from Day 1
+    for (const u of users) {
+      if (u.createdAtIso) {
+        items.push({
+          id: `signup_${u.uid}`,
+          userId: u.uid,
+          userEmail: u.email,
+          userNickname: u.nickname,
+          action: 'login',
+          screen: 'home',
+          subject: '',
+          academicLevel: u.academicLevel,
+          details: `First Joined / Account Created · ${u.academicLevel}${u.stream && u.stream !== 'None' ? ` (${u.stream})` : ''} · ${u.schoolName}`,
+          device: 'Registered',
+          createdAtIso: u.createdAtIso,
+          source: 'signup',
+        });
+      }
+
+      if (u.loginTime) {
+        const sameAsSignup =
+          u.createdAtIso && Math.abs(toTimestampMs(u.loginTime) - toTimestampMs(u.createdAtIso)) < 2 * 60 * 1000;
+        if (!sameAsSignup && !hasNearbyLiveEvent(u.uid, 'app_open', u.loginTime)) {
+          items.push({
+            id: `login_${u.uid}_${u.loginTime}`,
+            userId: u.uid,
+            userEmail: u.email,
+            userNickname: u.nickname,
+            action: 'app_open',
+            screen: 'home',
+            subject: '',
+            academicLevel: u.academicLevel,
+            details: `Logged into VidyaPath · ${u.academicLevel}${u.stream && u.stream !== 'None' ? ` (${u.stream})` : ''}`,
+            device: 'Saved Login',
+            createdAtIso: u.loginTime,
+            source: 'login',
+          });
+        }
+      }
+    }
+
+    // 3. Every historical studyHistory question since Day 1
+    for (const h of allStudyHistory) {
+      const u = userMap.get(h.userId);
+      const qPreview = (h.question || '').slice(0, 32);
+      if (hasNearbyLiveEvent(h.userId, 'ask_question', h.createdAtIso || '', qPreview)) continue;
+      items.push({
+        id: `hist_${h.id}`,
+        userId: h.userId,
+        userEmail: u?.email || h.userId,
+        userNickname: u?.nickname || 'Student',
+        action: 'ask_question',
+        screen: 'solution',
+        subject: h.subject,
+        academicLevel: h.academicLevel,
+        details: h.question,
+        device: 'Saved History',
+        createdAtIso: h.createdAtIso || '',
+        source: 'history',
+      });
+    }
+
+    // 4. Every historical exam submission since Day 1
+    for (const ex of exams) {
+      if (hasNearbyLiveEvent(ex.userId, 'submit_exam', ex.createdAtIso || '')) continue;
+      items.push({
+        id: `exam_${ex.id}`,
+        userId: ex.userId,
+        userEmail: ex.userEmail,
+        userNickname: ex.userNickname,
+        action: 'submit_exam',
+        screen: 'exam',
+        subject: ex.subject,
+        academicLevel: ex.academicLevel,
+        details: `Exam Score: ${ex.totalScore}/${ex.maxScore} (${ex.percentage}%) · MCQ ${ex.mcqScore}/${ex.mcqTotal}, SAQ ${ex.saqScore}/${ex.saqTotal * 2}`,
+        device: 'Saved Exam',
+        createdAtIso: ex.createdAtIso || '',
+        source: 'exam',
+      });
+    }
+
+    return items.sort((a, b) => toTimestampMs(b.createdAtIso) - toTimestampMs(a.createdAtIso));
+  }, [logs, users, allStudyHistory, exams, userMap]);
+
+  const openStudentInspector = useCallback(
+    async (user: UserProfile) => {
+      setInspectUser(user);
+      setDrawerTab('activity');
+      setInspectHistory(allStudyHistory.filter((h) => h.userId === user.uid));
+      setInspectHistoryLoading(true);
+      try {
+        const entries = await adminListUserStudyHistory(user.uid);
+        setInspectHistory(entries);
+      } catch {
+        // Keep already-loaded subset from allStudyHistory
+      } finally {
+        setInspectHistoryLoading(false);
+      }
+    },
+    [allStudyHistory],
+  );
 
   const handleRemoveUser = async (user: UserProfile) => {
     if (user.email === ADMIN_EMAIL) return;
@@ -345,6 +527,7 @@ export const AdminPanelView: React.FC = () => {
       const { deletedHistory, deletedExams } = await adminDeleteUser(user.uid);
       setUsers((prev) => prev.filter((u) => u.uid !== user.uid));
       setExams((prev) => prev.filter((e) => e.userId !== user.uid));
+      setAllStudyHistory((prev) => prev.filter((h) => h.userId !== user.uid));
       setLogs((prev) => prev.filter((l) => l.userId !== user.uid));
       if (inspectUser?.uid === user.uid) setInspectUser(null);
       setConfirmingUid(null);
@@ -362,29 +545,24 @@ export const AdminPanelView: React.FC = () => {
     }
   };
 
-  // Map latest activity per userId for the Users table
-  const latestLogByUser = useMemo(() => {
-    const map = new Map<string, ActivityLog>();
-    for (const log of logs) {
-      if (!map.has(log.userId)) {
-        map.set(log.userId, log);
+  // Latest event per userId from unified timeline
+  const latestItemByUser = useMemo(() => {
+    const map = new Map<string, TimelineItem>();
+    for (const item of unifiedTimeline) {
+      if (!map.has(item.userId)) {
+        map.set(item.userId, item);
       }
     }
     return map;
-  }, [logs]);
+  }, [unifiedTimeline]);
 
   const activeTodayCount = useMemo(() => {
     const set = new Set<string>();
-    for (const log of logs) {
-      if (isToday(log.createdAtIso)) {
-        set.add(log.userId);
-      }
-    }
-    for (const u of users) {
-      if (isToday(u.loginTime)) set.add(u.uid);
+    for (const item of unifiedTimeline) {
+      if (isToday(item.createdAtIso)) set.add(item.userId);
     }
     return set.size;
-  }, [logs, users]);
+  }, [unifiedTimeline]);
 
   const avgScore =
     exams.length > 0
@@ -393,23 +571,63 @@ export const AdminPanelView: React.FC = () => {
 
   const q = search.trim().toLowerCase();
 
-  const filteredLogs = useMemo(() => {
-    return logs.filter((log) => {
-      if (hideAdminLogs && log.userEmail === ADMIN_EMAIL) return false;
-      if (selectedUserFilter !== 'all' && log.userId !== selectedUserFilter) return false;
-      if (actionGroup !== 'all' && getActionMeta(log.action).group !== actionGroup) return false;
+  const matchesDateFilter = useCallback(
+    (iso?: string) => {
+      if (datePreset === 'all') return true;
+      const ms = toTimestampMs(iso);
+      if (!ms) return false;
+      const now = new Date();
+      const todayKey = formatDayKey(now.toISOString());
+      const itemKey = formatDayKey(iso);
+      if (datePreset === 'today') return itemKey === todayKey;
+      if (datePreset === 'yesterday') {
+        const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+        return itemKey === formatDayKey(yest.toISOString());
+      }
+      if (datePreset === '7d') return Date.now() - ms <= 7 * 24 * 60 * 60 * 1000;
+      if (datePreset === '30d') return Date.now() - ms <= 30 * 24 * 60 * 60 * 1000;
+      if (datePreset === 'custom') {
+        if (!customDate) return true;
+        return itemKey === customDate;
+      }
+      return true;
+    },
+    [datePreset, customDate],
+  );
+
+  const filteredTimeline = useMemo(() => {
+    return unifiedTimeline.filter((item) => {
+      if (hideAdminLogs && item.userEmail === ADMIN_EMAIL) return false;
+      if (selectedUserFilter !== 'all' && item.userId !== selectedUserFilter) return false;
+      if (actionGroup !== 'all' && getActionMeta(item.action).group !== actionGroup) return false;
+      if (!matchesDateFilter(item.createdAtIso)) return false;
       if (!q) return true;
       return (
-        log.userNickname.toLowerCase().includes(q) ||
-        log.userEmail.toLowerCase().includes(q) ||
-        log.subject.toLowerCase().includes(q) ||
-        log.details.toLowerCase().includes(q) ||
-        log.screen.toLowerCase().includes(q) ||
-        log.device.toLowerCase().includes(q) ||
-        getActionMeta(log.action).label.toLowerCase().includes(q)
+        item.userNickname.toLowerCase().includes(q) ||
+        item.userEmail.toLowerCase().includes(q) ||
+        item.subject.toLowerCase().includes(q) ||
+        item.details.toLowerCase().includes(q) ||
+        item.screen.toLowerCase().includes(q) ||
+        item.device.toLowerCase().includes(q) ||
+        getActionMeta(item.action).label.toLowerCase().includes(q)
       );
     });
-  }, [logs, hideAdminLogs, selectedUserFilter, actionGroup, q]);
+  }, [unifiedTimeline, hideAdminLogs, selectedUserFilter, actionGroup, matchesDateFilter, q]);
+
+  const groupedTimeline = useMemo(() => {
+    const groups: Array<{ dayKey: string; header: string; items: TimelineItem[] }> = [];
+    const byDay = new Map<string, TimelineItem[]>();
+    for (const item of filteredTimeline) {
+      const key = formatDayKey(item.createdAtIso);
+      const bucket = byDay.get(key);
+      if (bucket) bucket.push(item);
+      else byDay.set(key, [item]);
+    }
+    for (const [dayKey, items] of byDay.entries()) {
+      groups.push({ dayKey, header: formatDayHeader(dayKey), items });
+    }
+    return groups;
+  }, [filteredTimeline]);
 
   const filteredUsers = q
     ? users.filter(
@@ -431,10 +649,25 @@ export const AdminPanelView: React.FC = () => {
       )
     : exams;
 
-  const inspectLogs = useMemo(
-    () => (inspectUser ? logs.filter((l) => l.userId === inspectUser.uid) : []),
-    [inspectUser, logs],
+  const inspectTimeline = useMemo(
+    () => (inspectUser ? unifiedTimeline.filter((item) => item.userId === inspectUser.uid) : []),
+    [inspectUser, unifiedTimeline],
   );
+  const inspectGroupedTimeline = useMemo(() => {
+    const byDay = new Map<string, TimelineItem[]>();
+    for (const item of inspectTimeline) {
+      const key = formatDayKey(item.createdAtIso);
+      const list = byDay.get(key);
+      if (list) list.push(item);
+      else byDay.set(key, [item]);
+    }
+    return Array.from(byDay.entries()).map(([dayKey, items]) => ({
+      dayKey,
+      header: formatDayHeader(dayKey),
+      items,
+    }));
+  }, [inspectTimeline]);
+
   const inspectExams = useMemo(
     () => (inspectUser ? exams.filter((e) => e.userId === inspectUser.uid) : []),
     [inspectUser, exams],
@@ -455,7 +688,7 @@ export const AdminPanelView: React.FC = () => {
           </div>
           <h1 className="mt-1 font-display text-3xl font-bold text-slate-900">Admin Panel</h1>
           <p className="mt-1 text-sm text-slate-600">
-            Track when students open the app, every screen they view, questions asked, videos watched, and exam scores.
+            Complete history from each student&apos;s first login day with exact date &amp; time — logins, screens, questions asked, videos watched, maps, and exam scores.
           </p>
         </div>
         <button
@@ -484,9 +717,9 @@ export const AdminPanelView: React.FC = () => {
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
-          <p className="text-xs font-medium text-slate-500">Activities Logged</p>
+          <p className="text-xs font-medium text-slate-500">Total Records (Day 1 → Now)</p>
           <p className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#1D4ED8] tabular-nums">
-            {logs.length}
+            {unifiedTimeline.length}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
@@ -507,7 +740,7 @@ export const AdminPanelView: React.FC = () => {
               tab === 'activity' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Activity ({filteredLogs.length})
+            Timeline ({filteredTimeline.length})
           </button>
           <button
             type="button"
@@ -545,7 +778,7 @@ export const AdminPanelView: React.FC = () => {
         </div>
       </div>
 
-      {/* Extra filter row for Activity tab */}
+      {/* Filters for Timeline tab */}
       {tab === 'activity' && (
         <div className="flex flex-wrap items-center gap-2.5">
           <select
@@ -569,7 +802,7 @@ export const AdminPanelView: React.FC = () => {
             className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25"
           >
             <option value="all">All Activities</option>
-            <option value="sessions">App Open / Login / Logout</option>
+            <option value="sessions">Joined / Login / App Open / Logout</option>
             <option value="screens">Screens & Subjects Viewed</option>
             <option value="questions">Questions & Solutions</option>
             <option value="media">Video & Voice Played</option>
@@ -578,6 +811,30 @@ export const AdminPanelView: React.FC = () => {
             <option value="profile">Profile & Language</option>
           </select>
 
+          <select
+            aria-label="Filter by date range"
+            value={datePreset}
+            onChange={(e) => setDatePreset(e.target.value as DateFilterPreset)}
+            className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25"
+          >
+            <option value="all">All Time (From Day 1)</option>
+            <option value="today">Today</option>
+            <option value="yesterday">Yesterday</option>
+            <option value="7d">Last 7 Days</option>
+            <option value="30d">Last 30 Days</option>
+            <option value="custom">Specific Date</option>
+          </select>
+
+          {datePreset === 'custom' && (
+            <input
+              type="date"
+              aria-label="Pick specific date"
+              value={customDate}
+              onChange={(e) => setCustomDate(e.target.value)}
+              className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25"
+            />
+          )}
+
           <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-700 cursor-pointer select-none">
             <input
               type="checkbox"
@@ -585,7 +842,7 @@ export const AdminPanelView: React.FC = () => {
               onChange={(e) => setHideAdminLogs(e.target.checked)}
               className="rounded border-slate-300 text-[#1D4ED8] focus:ring-[#1D4ED8]"
             />
-            <span>Hide admin activity</span>
+            <span>Hide admin</span>
           </label>
         </div>
       )}
@@ -593,7 +850,7 @@ export const AdminPanelView: React.FC = () => {
       {loading && (
         <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center">
           <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8] mx-auto" />
-          <p className="mt-3 text-sm text-slate-600">Loading admin records...</p>
+          <p className="mt-3 text-sm text-slate-600">Loading complete history from day 1...</p>
         </div>
       )}
 
@@ -607,109 +864,131 @@ export const AdminPanelView: React.FC = () => {
         </div>
       )}
 
+      {!loading && logWarning && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900">
+          {logWarning}
+        </div>
+      )}
+
       {!loading && error && (
         <div className="bg-white border border-red-200 rounded-2xl p-6 text-sm text-red-700">
           {error}
         </div>
       )}
 
-      {/* TAB 1: LIVE ACTIVITY FEED */}
+      {/* TAB 1: FULL DAY-1 -> NOW GROUPED TIMELINE */}
       {!loading && !error && tab === 'activity' && (
-        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-          {filteredLogs.length === 0 ? (
-            <div className="py-12 px-6 text-center">
+        <div className="space-y-4">
+          {groupedTimeline.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-2xl py-12 px-6 text-center">
               <Activity className="w-8 h-8 text-slate-300 mx-auto" />
-              <p className="mt-3 text-sm font-medium text-slate-700">No activity recorded yet.</p>
+              <p className="mt-3 text-sm font-medium text-slate-700">No matching activity found.</p>
               <p className="mt-1 text-xs text-slate-500">
-                As soon as any student opens the app, views a subject, asks a question, plays a video, or takes an exam, it appears here live.
+                Try switching Date Range to &ldquo;All Time (From Day 1)&rdquo; or clearing your filters.
               </p>
             </div>
           ) : (
-            <ul className="divide-y divide-slate-100">
-              {filteredLogs.map((log) => {
-                const meta = getActionMeta(log.action);
-                const Icon = meta.icon;
-                const isMobile = /android|ios|mobile/i.test(log.device);
-                const matchedUser = users.find((u) => u.uid === log.userId);
-                return (
-                  <li key={log.id} className="p-4 hover:bg-slate-50/70 transition-colors">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-3 min-w-0 flex-1">
-                        <span
-                          className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${meta.badgeClass}`}
-                        >
-                          <Icon className="w-4 h-4" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (matchedUser) openStudentInspector(matchedUser);
-                              }}
-                              className="text-sm font-semibold text-slate-900 hover:text-[#1D4ED8] cursor-pointer text-left"
-                            >
-                              {log.userNickname}
-                            </button>
-                            <span className="text-xs font-mono text-slate-500 truncate">
-                              {log.userEmail}
-                            </span>
+            groupedTimeline.map((group) => (
+              <div
+                key={group.dayKey}
+                className="bg-white border border-slate-200 rounded-2xl overflow-hidden"
+              >
+                <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-xs font-bold text-slate-800">
+                    <Calendar className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                    <span>{group.header}</span>
+                  </span>
+                  <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                    {group.items.length} event{group.items.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+
+                <ul className="divide-y divide-slate-100">
+                  {group.items.map((item) => {
+                    const meta = getActionMeta(item.action);
+                    const Icon = meta.icon;
+                    const isMobile = /android|ios|mobile/i.test(item.device);
+                    const matchedUser = userMap.get(item.userId);
+                    return (
+                      <li key={item.id} className="p-4 hover:bg-slate-50/70 transition-colors">
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                          <div className="flex items-start gap-3 min-w-0 flex-1">
                             <span
-                              className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${meta.badgeClass}`}
+                              className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${meta.badgeClass}`}
                             >
-                              {meta.label}
+                              <Icon className="w-4 h-4" />
                             </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (matchedUser) openStudentInspector(matchedUser);
+                                  }}
+                                  className="text-sm font-semibold text-slate-900 hover:text-[#1D4ED8] cursor-pointer text-left"
+                                >
+                                  {item.userNickname}
+                                </button>
+                                <span className="text-xs font-mono text-slate-500 truncate">
+                                  {item.userEmail}
+                                </span>
+                                <span
+                                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${meta.badgeClass}`}
+                                >
+                                  {item.source === 'signup' ? 'First Joined (Day 1)' : meta.label}
+                                </span>
+                              </div>
+
+                              <p className="mt-1 text-sm text-slate-800 break-words">
+                                {item.details || getScreenDisplayName(item.screen)}
+                              </p>
+
+                              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                                <span>Screen: {getScreenDisplayName(item.screen)}</span>
+                                {item.subject && <span>Subject: {item.subject}</span>}
+                                {item.academicLevel && <span>{item.academicLevel}</span>}
+                                <span className="inline-flex items-center gap-1">
+                                  {isMobile ? (
+                                    <Smartphone className="w-3 h-3" />
+                                  ) : (
+                                    <Monitor className="w-3 h-3" />
+                                  )}
+                                  {item.device}
+                                </span>
+                              </div>
+                            </div>
                           </div>
 
-                          <p className="mt-1 text-sm text-slate-800 break-words">
-                            {log.details || getScreenDisplayName(log.screen)}
-                          </p>
-
-                          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-                            <span>Screen: {getScreenDisplayName(log.screen)}</span>
-                            {log.subject && <span>Subject: {log.subject}</span>}
-                            {log.academicLevel && <span>{log.academicLevel}</span>}
-                            <span className="inline-flex items-center gap-1">
-                              {isMobile ? (
-                                <Smartphone className="w-3 h-3" />
-                              ) : (
-                                <Monitor className="w-3 h-3" />
-                              )}
-                              {log.device}
-                            </span>
+                          <div className="pl-12 sm:pl-0 sm:text-right shrink-0">
+                            <p className="text-xs font-semibold text-slate-800 tabular-nums whitespace-nowrap">
+                              {formatFullDateTime(item.createdAtIso)}
+                            </p>
+                            <p className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
+                              {formatRelative(item.createdAtIso)}
+                            </p>
                           </div>
                         </div>
-                      </div>
-
-                      <div className="text-right shrink-0">
-                        <p className="text-xs font-medium text-slate-700 tabular-nums whitespace-nowrap">
-                          {formatTimeOnly(log.createdAtIso)}
-                        </p>
-                        <p className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
-                          {formatRelative(log.createdAtIso)}
-                        </p>
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))
           )}
         </div>
       )}
 
-      {/* TAB 2: USERS DIRECTORY WITH LAST ACTIVE & VIEW LOG */}
+      {/* TAB 2: USERS DIRECTORY WITH FIRST JOINED, LAST ACTIVE & VIEW LOG */}
       {!loading && !error && tab === 'users' && (
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[980px]">
+            <table className="w-full text-left border-collapse min-w-[1060px]">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
                   <th className="py-3.5 px-4">Student</th>
                   <th className="py-3.5 px-4">Class / Stream</th>
-                  <th className="py-3.5 px-4 text-right">Age</th>
-                  <th className="py-3.5 px-4">School</th>
-                  <th className="py-3.5 px-4">Last Active</th>
+                  <th className="py-3.5 px-4">First Login / Joined</th>
+                  <th className="py-3.5 px-4">Last Active / Login</th>
                   <th className="py-3.5 px-4">Last Seen Doing</th>
                   <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
@@ -717,7 +996,7 @@ export const AdminPanelView: React.FC = () => {
               <tbody className="divide-y divide-slate-100 text-sm">
                 {filteredUsers.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-500">
+                    <td colSpan={6} className="py-10 text-center text-slate-500">
                       No matching users found.
                     </td>
                   </tr>
@@ -726,7 +1005,7 @@ export const AdminPanelView: React.FC = () => {
                     const isSelfAdmin = u.email === ADMIN_EMAIL;
                     const isConfirming = confirmingUid === u.uid;
                     const isDeleting = deletingUid === u.uid;
-                    const latest = latestLogByUser.get(u.uid);
+                    const latest = latestItemByUser.get(u.uid);
                     const lastActiveIso = latest?.createdAtIso || u.loginTime;
                     const online = isRecentlyOnline(lastActiveIso);
 
@@ -743,6 +1022,9 @@ export const AdminPanelView: React.FC = () => {
                             <div>
                               <div className="font-medium text-slate-900">{u.nickname}</div>
                               <div className="text-xs font-mono text-slate-500">{u.email}</div>
+                              <div className="text-[11px] text-slate-400 truncate max-w-[200px]">
+                                {u.schoolName} · Age {u.age}
+                              </div>
                             </div>
                           </div>
                         </td>
@@ -750,25 +1032,28 @@ export const AdminPanelView: React.FC = () => {
                           {u.academicLevel}
                           {u.stream && u.stream !== 'None' ? ` · ${u.stream}` : ''}
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700">
-                          {u.age}
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-700 max-w-[180px] truncate">
-                          {u.schoolName}
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <div className="text-xs font-medium text-slate-800 tabular-nums">
+                            {formatDateTimeShort(u.createdAtIso || u.loginTime)}
+                          </div>
+                          <div className="text-[11px] text-slate-500">Day 1</div>
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <div className="text-xs font-medium text-slate-800 tabular-nums">
+                            {formatFullDateTime(lastActiveIso)}
+                          </div>
+                          <div className="text-[11px] text-emerald-700 font-medium tabular-nums">
                             {formatRelative(lastActiveIso)}
                           </div>
-                          <div className="text-[11px] text-slate-500 tabular-nums">
-                            {formatDateTime(lastActiveIso)}
-                          </div>
                         </td>
-                        <td className="py-3.5 px-4 max-w-[220px]">
+                        <td className="py-3.5 px-4 max-w-[230px]">
                           {latest ? (
                             <div>
                               <div className="text-xs font-medium text-slate-800 truncate">
-                                {getActionMeta(latest.action).label} · {getScreenDisplayName(latest.screen)}
+                                {latest.source === 'signup'
+                                  ? 'First Joined'
+                                  : getActionMeta(latest.action).label}{' '}
+                                · {getScreenDisplayName(latest.screen)}
                               </div>
                               {latest.details && (
                                 <div className="text-[11px] text-slate-500 truncate">
@@ -777,7 +1062,7 @@ export const AdminPanelView: React.FC = () => {
                               )}
                             </div>
                           ) : (
-                            <span className="text-xs text-slate-400">No recent log yet</span>
+                            <span className="text-xs text-slate-400">No record yet</span>
                           )}
                         </td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
@@ -788,7 +1073,7 @@ export const AdminPanelView: React.FC = () => {
                               className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 text-[#1D4ED8] text-xs font-semibold hover:bg-blue-100 cursor-pointer transition-colors"
                             >
                               <Eye className="w-3.5 h-3.5" />
-                              <span>View Log</span>
+                              <span>Full History</span>
                             </button>
 
                             {isSelfAdmin ? (
@@ -856,7 +1141,7 @@ export const AdminPanelView: React.FC = () => {
                   <th className="py-3.5 px-4 text-right">SAQ</th>
                   <th className="py-3.5 px-4 text-right">Total</th>
                   <th className="py-3.5 px-4 text-right">Percent</th>
-                  <th className="py-3.5 px-4">Date</th>
+                  <th className="py-3.5 px-4">Date &amp; Time</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
@@ -894,8 +1179,8 @@ export const AdminPanelView: React.FC = () => {
                       >
                         {exam.percentage}%
                       </td>
-                      <td className="py-3.5 px-4 text-xs text-slate-500 whitespace-nowrap tabular-nums">
-                        {formatDateTime(exam.createdAtIso)}
+                      <td className="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap tabular-nums">
+                        {formatFullDateTime(exam.createdAtIso)}
                       </td>
                     </tr>
                   ))
@@ -906,13 +1191,13 @@ export const AdminPanelView: React.FC = () => {
         </div>
       )}
 
-      {/* PER-STUDENT ACTIVITY & HISTORY DRAWER */}
+      {/* PER-STUDENT FULL HISTORY DRAWER (DAY 1 -> NOW) */}
       {inspectUser && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex justify-end"
           role="dialog"
           aria-modal="true"
-          aria-label={`Activity details for ${inspectUser.nickname}`}
+          aria-label={`Full history for ${inspectUser.nickname}`}
           onClick={() => setInspectUser(null)}
         >
           <div
@@ -925,12 +1210,20 @@ export const AdminPanelView: React.FC = () => {
                   {inspectUser.nickname}
                 </h2>
                 <p className="text-xs font-mono text-slate-500 truncate">{inspectUser.email}</p>
-                <p className="mt-1 text-xs text-slate-600">
-                  {inspectUser.academicLevel}
-                  {inspectUser.stream && inspectUser.stream !== 'None' ? ` · ${inspectUser.stream}` : ''}
-                  {' · '}
-                  {inspectUser.schoolName}
-                </p>
+                <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-600">
+                  <div className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+                    <span className="font-semibold text-slate-500">First Login: </span>
+                    <span className="tabular-nums font-medium text-slate-800">
+                      {formatFullDateTime(inspectUser.createdAtIso || inspectUser.loginTime)}
+                    </span>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+                    <span className="font-semibold text-slate-500">Last Login: </span>
+                    <span className="tabular-nums font-medium text-slate-800">
+                      {formatFullDateTime(inspectUser.loginTime)}
+                    </span>
+                  </div>
+                </div>
               </div>
               <button
                 type="button"
@@ -951,7 +1244,7 @@ export const AdminPanelView: React.FC = () => {
                     drawerTab === 'activity' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                   }`}
                 >
-                  Activity ({inspectLogs.length})
+                  Timeline ({inspectTimeline.length})
                 </button>
                 <button
                   type="button"
@@ -974,51 +1267,59 @@ export const AdminPanelView: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5">
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
               {drawerTab === 'activity' && (
-                inspectLogs.length === 0 ? (
+                inspectGroupedTimeline.length === 0 ? (
                   <p className="text-sm text-slate-500 text-center py-10">
-                    No activity logs recorded for this student yet.
+                    No activity recorded for this student yet.
                   </p>
                 ) : (
-                  <ul className="space-y-3">
-                    {inspectLogs.map((log) => {
-                      const meta = getActionMeta(log.action);
-                      const Icon = meta.icon;
-                      return (
-                        <li
-                          key={log.id}
-                          className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <span
-                              className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${meta.badgeClass}`}
+                  inspectGroupedTimeline.map((group) => (
+                    <div key={group.dayKey} className="space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 sticky top-0 bg-white py-1">
+                        <Calendar className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                        <span>{group.header}</span>
+                      </div>
+                      <ul className="space-y-2">
+                        {group.items.map((item) => {
+                          const meta = getActionMeta(item.action);
+                          const Icon = meta.icon;
+                          return (
+                            <li
+                              key={item.id}
+                              className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60"
                             >
-                              <Icon className="w-3 h-3" />
-                              {meta.label}
-                            </span>
-                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
-                              <Clock className="w-3 h-3" />
-                              {formatDateTime(log.createdAtIso)}
-                            </span>
-                          </div>
-                          <p className="mt-2 text-sm text-slate-900 break-words">
-                            {log.details || getScreenDisplayName(log.screen)}
-                          </p>
-                          <p className="mt-1 text-[11px] text-slate-500">
-                            {getScreenDisplayName(log.screen)}
-                            {log.subject ? ` · ${log.subject}` : ''}
-                            {` · ${log.device}`}
-                          </p>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                              <div className="flex items-start justify-between gap-2">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${meta.badgeClass}`}
+                                >
+                                  <Icon className="w-3 h-3" />
+                                  {item.source === 'signup' ? 'First Joined (Day 1)' : meta.label}
+                                </span>
+                                <span className="inline-flex items-center gap-1 text-[11px] text-slate-600 font-medium tabular-nums whitespace-nowrap">
+                                  <Clock className="w-3 h-3" />
+                                  {formatFullDateTime(item.createdAtIso)}
+                                </span>
+                              </div>
+                              <p className="mt-2 text-sm text-slate-900 break-words">
+                                {item.details || getScreenDisplayName(item.screen)}
+                              </p>
+                              <p className="mt-1 text-[11px] text-slate-500">
+                                {getScreenDisplayName(item.screen)}
+                                {item.subject ? ` · ${item.subject}` : ''}
+                                {` · ${item.device}`}
+                              </p>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))
                 )
               )}
 
               {drawerTab === 'questions' && (
-                inspectHistoryLoading ? (
+                inspectHistoryLoading && inspectHistory.length === 0 ? (
                   <div className="py-10 text-center">
                     <Loader2 className="w-5 h-5 animate-spin text-[#1D4ED8] mx-auto" />
                   </div>
@@ -1033,11 +1334,13 @@ export const AdminPanelView: React.FC = () => {
                         key={item.id}
                         className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1.5"
                       >
-                        <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                           <span className="font-semibold text-[#1D4ED8]">
                             {item.subject} · {item.academicLevel}
                           </span>
-                          <span className="tabular-nums">{formatDateTime(item.createdAtIso)}</span>
+                          <span className="tabular-nums font-medium">
+                            {formatFullDateTime(item.createdAtIso)}
+                          </span>
                         </div>
                         <p className="text-sm font-medium text-slate-900">{item.question}</p>
                         <p className="text-xs text-slate-600 line-clamp-2">{item.onlySolution}</p>
@@ -1061,8 +1364,8 @@ export const AdminPanelView: React.FC = () => {
                       >
                         <div>
                           <p className="text-sm font-semibold text-slate-900">{exam.subject}</p>
-                          <p className="text-xs text-slate-500">
-                            {exam.academicLevel} · {formatDateTime(exam.createdAtIso)}
+                          <p className="text-xs text-slate-500 tabular-nums">
+                            {exam.academicLevel} · {formatFullDateTime(exam.createdAtIso)}
                           </p>
                         </div>
                         <div className="text-right">

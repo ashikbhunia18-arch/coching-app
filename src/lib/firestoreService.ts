@@ -35,7 +35,10 @@ function makeSafeId(prefix: string): string {
 function toIsoString(val: unknown): string {
   if (val instanceof Timestamp) return val.toDate().toISOString();
   if (typeof val === 'string') return val;
-  return new Date().toISOString();
+  if (val && typeof val === 'object' && 'seconds' in val && typeof (val as { seconds?: unknown }).seconds === 'number') {
+    return new Date((val as { seconds: number }).seconds * 1000).toISOString();
+  }
+  return '';
 }
 
 export async function getUserProfile(uid: string): Promise<UserProfile | null> {
@@ -54,6 +57,8 @@ export async function getUserProfile(uid: string): Promise<UserProfile | null> {
       stream: (data.stream as StreamType) || 'None',
       preferredLanguage: String(data.preferredLanguage || 'en'),
       loginTime: String(data.loginTime || new Date().toISOString()),
+      createdAtIso: toIsoString(data.createdAt),
+      updatedAtIso: toIsoString(data.updatedAt),
       createdAt: data.createdAt,
       updatedAt: data.updatedAt,
     };
@@ -331,7 +336,7 @@ export async function listUserExamResults(uid: string): Promise<ExamResult[]> {
 export async function adminListAllUsers(): Promise<UserProfile[]> {
   const path = 'users';
   try {
-    const q = query(collection(db, 'users'), limit(200));
+    const q = query(collection(db, 'users'), limit(300));
     const snap = await getDocs(q);
     return snap.docs
       .map((d) => {
@@ -346,6 +351,8 @@ export async function adminListAllUsers(): Promise<UserProfile[]> {
           stream: (data.stream as StreamType) || 'None',
           preferredLanguage: String(data.preferredLanguage || 'en'),
           loginTime: String(data.loginTime || ''),
+          createdAtIso: toIsoString(data.createdAt),
+          updatedAtIso: toIsoString(data.updatedAt),
         };
       })
       .sort((a, b) => (b.loginTime || '').localeCompare(a.loginTime || ''));
@@ -354,10 +361,62 @@ export async function adminListAllUsers(): Promise<UserProfile[]> {
   }
 }
 
-export async function adminListAllExamResults(): Promise<ExamResult[]> {
+export async function adminListAllStudyHistory(maxCount = 500): Promise<StudyHistoryEntry[]> {
+  const path = 'studyHistory';
+  const safeLimit = Math.min(maxCount, 500);
+  try {
+    const q = query(
+      collection(db, 'studyHistory'),
+      orderBy('createdAt', 'desc'),
+      limit(safeLimit),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: String(data.id || d.id),
+        userId: String(data.userId),
+        subject: String(data.subject),
+        academicLevel: String(data.academicLevel),
+        stream: String(data.stream || 'None'),
+        language: String(data.language || 'en'),
+        question: String(data.question),
+        onlySolution: String(data.onlySolution),
+        steps: Array.isArray(data.steps) ? data.steps.map(String) : [],
+        createdAtIso: toIsoString(data.createdAt),
+      };
+    });
+  } catch {
+    try {
+      const fallbackQ = query(collection(db, 'studyHistory'), limit(safeLimit));
+      const snap = await getDocs(fallbackQ);
+      return snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: String(data.id || d.id),
+            userId: String(data.userId),
+            subject: String(data.subject),
+            academicLevel: String(data.academicLevel),
+            stream: String(data.stream || 'None'),
+            language: String(data.language || 'en'),
+            question: String(data.question),
+            onlySolution: String(data.onlySolution),
+            steps: Array.isArray(data.steps) ? data.steps.map(String) : [],
+            createdAtIso: toIsoString(data.createdAt),
+          };
+        })
+        .sort((a, b) => (b.createdAtIso || '').localeCompare(a.createdAtIso || ''));
+    } catch (innerErr) {
+      handleFirestoreError(innerErr, OperationType.LIST, path);
+    }
+  }
+}
+
+export async function adminListAllExamResults(maxCount = 500): Promise<ExamResult[]> {
   const path = 'examResults';
   try {
-    const q = query(collection(db, 'examResults'), limit(250));
+    const q = query(collection(db, 'examResults'), limit(Math.min(maxCount, 500)));
     const snap = await getDocs(q);
     return snap.docs
       .map(mapExamResultDoc)
@@ -481,19 +540,20 @@ export async function logUserActivity(input: {
   }
 }
 
-export async function adminListRecentActivityLogs(maxCount = 200): Promise<ActivityLog[]> {
+export async function adminListRecentActivityLogs(maxCount = 500): Promise<ActivityLog[]> {
   const path = 'activityLogs';
+  const safeLimit = Math.min(maxCount, 500);
   try {
     const q = query(
       collection(db, 'activityLogs'),
       orderBy('createdAt', 'desc'),
-      limit(Math.min(maxCount, 300)),
+      limit(safeLimit),
     );
     const snap = await getDocs(q);
     return snap.docs.map(mapActivityLogDoc);
   } catch {
     try {
-      const fallbackQ = query(collection(db, 'activityLogs'), limit(Math.min(maxCount, 300)));
+      const fallbackQ = query(collection(db, 'activityLogs'), limit(safeLimit));
       const snap = await getDocs(fallbackQ);
       return snap.docs
         .map(mapActivityLogDoc)
@@ -507,9 +567,9 @@ export async function adminListRecentActivityLogs(maxCount = 200): Promise<Activ
 export function adminSubscribeActivityLogs(
   onUpdate: (logs: ActivityLog[]) => void,
   onError?: (err: Error) => void,
-  maxCount = 200,
+  maxCount = 500,
 ): () => void {
-  const safeLimit = Math.min(maxCount, 250);
+  const safeLimit = Math.min(maxCount, 500);
   const q = query(
     collection(db, 'activityLogs'),
     orderBy('createdAt', 'desc'),
@@ -544,6 +604,7 @@ export async function adminListUserStudyHistory(uid: string): Promise<StudyHisto
 
 function mapActivityLogDoc(d: { id: string; data: () => Record<string, unknown> }): ActivityLog {
   const data = d.data();
+  const iso = toIsoString(data.createdAt);
   return {
     id: String(data.id || d.id),
     userId: String(data.userId || ''),
@@ -555,7 +616,7 @@ function mapActivityLogDoc(d: { id: string; data: () => Record<string, unknown> 
     academicLevel: String(data.academicLevel || ''),
     details: String(data.details || ''),
     device: String(data.device || 'Web App'),
-    createdAtIso: toIsoString(data.createdAt),
+    createdAtIso: iso || new Date().toISOString(),
   };
 }
 

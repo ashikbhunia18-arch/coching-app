@@ -1024,13 +1024,10 @@ export default function App() {
   }
 
   if (needsProfileSetup || !profile) {
-    const prefillName =
-      fbUser.displayName || (fbUser.email ? fbUser.email.split('@')[0] : '');
     return (
       <>
         <ProfileSetupView
           email={fbUser.email || ''}
-          initialNickname={prefillName}
           language={language}
           onSubmit={handleCompleteProfileSetup}
           saving={setupSaving}
