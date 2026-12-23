@@ -19,6 +19,10 @@ const isProduction = process.env.NODE_ENV === 'production';
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+  app.use((_req: Request, res: Response, next) => {
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    next();
+  });
 
   app.use('/api', (req: Request, res: Response, next) => {
     if (applyCors(req, res)) return;

@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -171,23 +169,25 @@ function mapGoogleAuthError(err: unknown): string {
   const code = getAuthErrorCode(err);
   switch (code) {
     case 'auth/popup-closed-by-user':
+      return 'Sign-in window was closed before completing login. Click Continue with Google and finish choosing your account. (auth/popup-closed-by-user)';
     case 'auth/cancelled-popup-request':
-      return 'Sign-in window was closed. Click Continue with Google (or use redirect sign-in below) to try again.';
+      return 'Another sign-in window is already open or cancelled. Close any extra popup and try again. (auth/cancelled-popup-request)';
     case 'auth/popup-blocked':
-    case 'auth/operation-not-supported-in-this-environment':
       return isCapacitorWebView()
         ? 'Android WebView blocks Google Sign-In popups. Open https://coching-app-tawny.vercel.app in Chrome (or install the VidyaPath web/TWA app) to sign in with Google.'
-        : isInIframe()
-          ? 'Google Sign-In popup was blocked by your browser. Please allow popups for this site or open VidyaPath directly in a browser tab.'
-          : 'Google Sign-In popup was blocked by your browser. Use the Redirect Sign-In button below to log in without a popup.';
+        : 'Your browser blocked the Google Sign-In popup. Click the popup-blocked icon in the browser address bar, choose "Always allow pop-ups" for this site, and click Continue with Google again. (auth/popup-blocked)';
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'Google Sign-In is blocked in this browser mode (e.g. strict privacy or WebView). Open this link directly in regular Chrome or Edge. (auth/operation-not-supported-in-this-environment)';
     case 'auth/unauthorized-domain': {
       const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
-      return `Domain "${host}" is not authorized in Firebase Console. Add "${host}" under Authentication → Settings → Authorized domains.`;
+      return `Domain "${host}" is not authorized in Firebase Console. Add "${host}" under Authentication → Settings → Authorized domains. (auth/unauthorized-domain)`;
     }
     case 'auth/network-request-failed':
-      return 'Network error. Please check your internet connection and try again.';
-    default:
-      return err instanceof Error ? err.message : 'Unable to sign in with Google right now. Please try again.';
+      return 'Network error while contacting Google Sign-In. Check your internet connection or disable strict tracking/ad blockers and try again. (auth/network-request-failed)';
+    default: {
+      const msg = err instanceof Error ? err.message : 'Unable to sign in with Google right now. Please try again.';
+      return code ? `${msg} (${code})` : msg;
+    }
   }
 }
 
@@ -239,25 +239,9 @@ export default function App() {
     }, 2200);
   }, []);
 
-  // Firebase Auth state listener + redirect sign-in result handler (Google Login)
+  // Firebase Auth state listener (Google Login)
   useEffect(() => {
     saveGuestMode(false);
-
-    if (!isInIframe() && !isCapacitorWebView()) {
-      getRedirectResult(auth)
-        .then((res) => {
-          if (res?.user) {
-            setAuthError(null);
-            setRouteStack([INITIAL_ROUTE]);
-          }
-        })
-        .catch((err) => {
-          const code = getAuthErrorCode(err);
-          if (code && code !== 'auth/no-current-user') {
-            setAuthError(mapGoogleAuthError(err));
-          }
-        });
-    }
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFbUser(user);
@@ -651,23 +635,6 @@ export default function App() {
     }
   }, []);
 
-  const handleGoogleRedirectLogin = async () => {
-    if (isCapacitorWebView() || isInIframe()) {
-      setAuthError(
-        'Redirect sign-in requires opening VidyaPath directly in Chrome/Edge/Firefox at https://coching-app-tawny.vercel.app.',
-      );
-      return;
-    }
-    setAuthLoading(true);
-    setAuthError(null);
-    try {
-      await signInWithRedirect(auth, googleProvider);
-    } catch (err) {
-      setAuthError(mapGoogleAuthError(err));
-      setAuthLoading(false);
-    }
-  };
-
   const handleGoogleLogin = async () => {
     if (isCapacitorWebView()) {
       setAuthError(
@@ -678,23 +645,13 @@ export default function App() {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
-      setRouteStack([INITIAL_ROUTE]);
-    } catch (err) {
-      const code = getAuthErrorCode(err);
-      if (
-        (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') &&
-        !isInIframe()
-      ) {
-        try {
-          await signInWithRedirect(auth, googleProvider);
-          return;
-        } catch (redirectErr) {
-          setAuthError(mapGoogleAuthError(redirectErr));
-        }
-      } else {
-        setAuthError(mapGoogleAuthError(err));
+      const result = await signInWithPopup(auth, googleProvider);
+      if (result.user) {
+        setAuthError(null);
+        setRouteStack([INITIAL_ROUTE]);
       }
+    } catch (err) {
+      setAuthError(mapGoogleAuthError(err));
     } finally {
       setAuthLoading(false);
     }
@@ -1276,8 +1233,6 @@ export default function App() {
           language={language}
           onLanguageChange={handleLanguageChange}
           onGoogleLogin={handleGoogleLogin}
-          onGoogleRedirectLogin={handleGoogleRedirectLogin}
-          showRedirectOption={!isInIframe() && !isCapacitorWebView()}
           loading={authLoading}
           error={authError}
         />
