@@ -232,6 +232,38 @@ function mapLeaderboardDoc(d: { id: string; data: () => Record<string, unknown> 
   };
 }
 
+const ALLOWED_LEVELS = new Set<AcademicLevel>([
+  'Class 5',
+  'Class 6',
+  'Class 7',
+  'Class 8',
+  'Class 9',
+  'Class 10',
+  'Class 11',
+  'Class 12',
+  'JEE',
+  'NEET',
+]);
+
+const ALLOWED_STREAMS = new Set<StreamType>([
+  'None',
+  'Arts',
+  'Pure Science',
+  'Bio Science',
+  'Commerce',
+]);
+
+function normalizeLevel(level: unknown): AcademicLevel {
+  const s = String(level || '').trim() as AcademicLevel;
+  return ALLOWED_LEVELS.has(s) ? s : 'Class 10';
+}
+
+function normalizeStream(level: AcademicLevel, stream: unknown): StreamType {
+  if (level !== 'Class 11' && level !== 'Class 12') return 'None';
+  const s = String(stream || '').trim() as StreamType;
+  return ALLOWED_STREAMS.has(s) ? s : 'None';
+}
+
 export async function syncLeaderboardEntry(input: {
   uid: string;
   nickname: string;
@@ -241,21 +273,18 @@ export async function syncLeaderboardEntry(input: {
   avgPercentage: number;
 }): Promise<void> {
   const cleanUid = input.uid.trim();
-  if (!cleanUid) return;
+  if (!cleanUid || !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid)) return;
   const safeExamCount = Math.max(0, Math.min(10000, Math.round(input.examCount)));
   const safePoints = safeExamCount * 10;
   const safeAvg = Math.max(0, Math.min(100, Math.round(input.avgPercentage)));
-  const cleanStream: StreamType =
-    input.academicLevel === 'Class 11' || input.academicLevel === 'Class 12'
-      ? input.stream || 'None'
-      : 'None';
+  const cleanLevel = normalizeLevel(input.academicLevel);
+  const cleanStream = normalizeStream(cleanLevel, input.stream);
 
-  const path = `leaderboard/${cleanUid}`;
   try {
     await setDoc(doc(db, 'leaderboard', cleanUid), {
       uid: cleanUid,
       nickname: (input.nickname || 'Student').trim().slice(0, 60) || 'Student',
-      academicLevel: input.academicLevel,
+      academicLevel: cleanLevel,
       stream: cleanStream,
       examCount: safeExamCount,
       vidyaPoints: safePoints,
@@ -265,6 +294,99 @@ export async function syncLeaderboardEntry(input: {
   } catch (error) {
     console.warn('[VidyaPath] Leaderboard sync failed:', error);
   }
+}
+
+export async function adminSyncAllUsersToLeaderboard(): Promise<{
+  synced: number;
+  skipped: number;
+  failed: number;
+  totalUsers: number;
+}> {
+  const [usersSnap, examsSnap, boardSnap] = await Promise.all([
+    getDocs(query(collection(db, 'users'), limit(500))),
+    getDocs(query(collection(db, 'examResults'), limit(1000))),
+    getDocs(query(collection(db, 'leaderboard'), limit(500))),
+  ]);
+
+  const examStats = new Map<string, { count: number; pctSum: number }>();
+  for (const d of examsSnap.docs) {
+    const data = d.data();
+    const uid = String(data.userId || '').trim();
+    if (!uid) continue;
+    const prev = examStats.get(uid) || { count: 0, pctSum: 0 };
+    prev.count += 1;
+    prev.pctSum += Number(data.percentage || 0);
+    examStats.set(uid, prev);
+  }
+
+  const existingBoard = new Map<string, LeaderboardEntry>();
+  for (const d of boardSnap.docs) {
+    const entry = mapLeaderboardDoc(d);
+    existingBoard.set(entry.uid, entry);
+  }
+
+  let synced = 0;
+  let skipped = 0;
+  let failed = 0;
+  const writes: Array<Promise<void>> = [];
+
+  for (const d of usersSnap.docs) {
+    const data = d.data();
+    const uid = String(data.uid || d.id).trim();
+    if (!uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) {
+      skipped += 1;
+      continue;
+    }
+
+    const stats = examStats.get(uid) || { count: 0, pctSum: 0 };
+    const safeExamCount = Math.max(0, Math.min(10000, stats.count));
+    const safePoints = safeExamCount * 10;
+    const safeAvg =
+      safeExamCount > 0
+        ? Math.max(0, Math.min(100, Math.round(stats.pctSum / safeExamCount)))
+        : 0;
+    const cleanLevel = normalizeLevel(data.academicLevel);
+    const cleanStream = normalizeStream(cleanLevel, data.stream);
+    const cleanNickname =
+      String(data.nickname || data.email || 'Student').trim().slice(0, 60) || 'Student';
+
+    const cur = existingBoard.get(uid);
+    if (
+      cur &&
+      cur.nickname === cleanNickname &&
+      cur.academicLevel === cleanLevel &&
+      cur.stream === cleanStream &&
+      cur.examCount === safeExamCount &&
+      cur.vidyaPoints === safePoints &&
+      cur.avgPercentage === safeAvg
+    ) {
+      skipped += 1;
+      continue;
+    }
+
+    writes.push(
+      setDoc(doc(db, 'leaderboard', uid), {
+        uid,
+        nickname: cleanNickname,
+        academicLevel: cleanLevel,
+        stream: cleanStream,
+        examCount: safeExamCount,
+        vidyaPoints: safePoints,
+        avgPercentage: safeAvg,
+        updatedAt: serverTimestamp(),
+      })
+        .then(() => {
+          synced += 1;
+        })
+        .catch((err) => {
+          failed += 1;
+          console.warn('[VidyaPath] Admin leaderboard sync skipped user:', uid, err);
+        }),
+    );
+  }
+
+  await Promise.all(writes);
+  return { synced, skipped, failed, totalUsers: usersSnap.size };
 }
 
 export async function listLeaderboardEntries(maxCount = 200): Promise<LeaderboardEntry[]> {

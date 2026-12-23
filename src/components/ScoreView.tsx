@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,12 +9,13 @@ import {
   FileCheck2,
   Loader2,
   Medal,
+  RefreshCw,
   Sparkles,
   Trophy,
   Users,
 } from 'lucide-react';
 import { getLocalizedSubjectName } from '../data/subjectUiText';
-import { subscribeLeaderboard } from '../lib/firestoreService';
+import { adminSyncAllUsersToLeaderboard, subscribeLeaderboard } from '../lib/firestoreService';
 import { ExamResult, LeaderboardEntry, StudyHistoryEntry, UserProfile } from '../types';
 import { UserAvatar } from './UserAvatar';
 
@@ -26,6 +27,7 @@ interface ScoreViewProps {
   exams: ExamResult[];
   doubts: StudyHistoryEntry[];
   loading?: boolean;
+  isAdmin?: boolean;
   language?: string;
   onBack: () => void;
   onOpenMyTrack: () => void;
@@ -116,6 +118,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   exams,
   doubts,
   loading = false,
+  isAdmin = false,
   language = 'en',
   onBack,
   onOpenMyTrack,
@@ -124,6 +127,9 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   const [board, setBoard] = useState<LeaderboardEntry[]>([]);
   const [boardLoading, setBoardLoading] = useState(true);
   const [boardError, setBoardError] = useState<string | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [syncNote, setSyncNote] = useState<string | null>(null);
+  const autoSyncedRef = useRef(false);
 
   const isBn = language === 'bn';
   const isHi = language === 'hi';
@@ -157,6 +163,40 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     );
     return () => unsubscribe();
   }, []);
+
+  const runAdminSync = useCallback(
+    async (manual: boolean) => {
+      if (!isAdmin) return;
+      setSyncingAll(true);
+      if (manual) setSyncNote(null);
+      try {
+        const res = await adminSyncAllUsersToLeaderboard();
+        if (manual || res.synced > 0) {
+          const msg = isBn
+            ? `${res.totalUsers} জন শিক্ষার্থীর মধ্যে ${res.synced} জন আপডেট হয়েছে।`
+            : isHi
+              ? `${res.totalUsers} में से ${res.synced} छात्र सिंक हुए।`
+              : `Synced ${res.totalUsers} student${res.totalUsers === 1 ? '' : 's'} (${res.synced} updated).`;
+          setSyncNote(res.failed > 0 ? `${msg} (${res.failed} failed)` : msg);
+        }
+      } catch (err) {
+        if (manual) {
+          setSyncNote(
+            err instanceof Error ? err.message : 'Unable to sync all students right now.',
+          );
+        }
+      } finally {
+        setSyncingAll(false);
+      }
+    },
+    [isAdmin, isBn, isHi],
+  );
+
+  useEffect(() => {
+    if (!isAdmin || autoSyncedRef.current) return;
+    autoSyncedRef.current = true;
+    void runAdminSync(false);
+  }, [isAdmin, runAdminSync]);
 
   // Ensure the current signed-in user always appears accurately with latest local score
   const mergedLeaderboard = useMemo<LeaderboardEntry[]>(() => {
@@ -411,7 +451,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
 
           {/* Top 3 Podium */}
           {topThree.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className={topThree.length === 1 ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-2 sm:grid-cols-3 gap-3'}>
               {topThree.map((entry, idx) => {
                 const rank = idx + 1;
                 const isMe = entry.uid === profile.uid;
@@ -427,11 +467,15 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     : rank === 2
                       ? 'bg-slate-500 text-white'
                       : 'bg-orange-500 text-white';
+                const spanClass =
+                  rank === 1 && topThree.length === 3
+                    ? 'col-span-2 sm:col-span-1'
+                    : '';
 
                 return (
                   <div
                     key={entry.uid}
-                    className={`rounded-2xl border p-4 text-center flex flex-col items-center gap-2 ${style} ${
+                    className={`rounded-2xl border p-4 text-center flex flex-col items-center gap-2 ${style} ${spanClass} ${
                       isMe ? 'ring-2 ring-[#1D4ED8]/30' : ''
                     }`}
                   >
@@ -444,7 +488,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     <UserAvatar
                       src={isMe ? avatarUrl : null}
                       name={entry.nickname}
-                      sizeClass="w-12 h-12"
+                      sizeClass={rank === 1 ? 'w-12 h-12' : 'w-10 h-10'}
                       textClass="text-sm"
                     />
                     <div className="min-w-0 max-w-full">
@@ -471,17 +515,50 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
 
           {/* Full Ranking List */}
           <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-            <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-              <h2 className="font-display text-base font-bold text-slate-900">
-                {copy.allStudentsTitle}
-              </h2>
-              <button
-                type="button"
-                onClick={onOpenMyTrack}
-                className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#1D4ED8] text-white text-xs font-semibold hover:bg-[#1E40AF] cursor-pointer"
-              >
-                <span>{isBn ? 'পরীক্ষা দাও (+১০ VP)' : isHi ? 'परीक्षा दें (+10 VP)' : 'Exam (+10 VP)'}</span>
-              </button>
+            <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="font-display text-base font-bold text-slate-900">
+                  {copy.allStudentsTitle}
+                </h2>
+                {syncNote && (
+                  <p className="text-[11px] font-medium text-emerald-700 mt-0.5">
+                    {syncNote}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    disabled={syncingAll}
+                    onClick={() => void runAdminSync(true)}
+                    className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
+                    title={isBn ? 'সব শিক্ষার্থী সিঙ্ক করো' : isHi ? 'सभी छात्र सिंक करें' : 'Sync all students'}
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncingAll ? 'animate-spin' : ''}`} />
+                    <span>
+                      {syncingAll
+                        ? isBn
+                          ? 'সিঙ্ক হচ্ছে...'
+                          : isHi
+                            ? 'सिंक...'
+                            : 'Syncing...'
+                        : isBn
+                          ? 'সবার সিঙ্ক'
+                          : isHi
+                            ? 'सिंक'
+                            : 'Sync All'}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenMyTrack}
+                  className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#1D4ED8] text-white text-xs font-semibold hover:bg-[#1E40AF] cursor-pointer"
+                >
+                  <span>{isBn ? 'পরীক্ষা দাও (+১০ VP)' : isHi ? 'परीक्षा दें (+10 VP)' : 'Exam (+10 VP)'}</span>
+                </button>
+              </div>
             </div>
 
             {boardLoading && mergedLeaderboard.length === 0 ? (

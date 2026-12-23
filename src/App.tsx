@@ -33,6 +33,7 @@ import {
 import { auth, googleProvider } from './firebase';
 import { apiUrl } from './lib/api';
 import {
+  adminSyncAllUsersToLeaderboard,
   createUserProfile,
   deleteStudyHistoryEntry,
   deleteUserAvatar,
@@ -299,6 +300,9 @@ export default function App() {
               examCount: remoteExams.length,
               avgPercentage: computeAvgPct(remoteExams),
             }).catch(() => {});
+            if (user.email === ADMIN_EMAIL && user.emailVerified) {
+              adminSyncAllUsersToLeaderboard().catch(() => {});
+            }
           } catch {
             // Keep existing list if temporary read failure
           } finally {
@@ -1500,6 +1504,7 @@ export default function App() {
             exams={exams}
             doubts={doubts}
             loading={historyLoading}
+            isAdmin={isAdmin}
             language={language}
             onBack={goBack}
             onOpenMyTrack={handleOpenMyTrack}
