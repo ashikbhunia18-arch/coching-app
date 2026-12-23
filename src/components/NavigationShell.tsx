@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, Globe, History, Home, ShieldCheck, User } from 'lucide-react';
+import { ArrowLeft, Globe, History, Home, ShieldCheck, Trophy, User } from 'lucide-react';
 import { LANGUAGES } from '../data/curriculum';
 import { getAppStrings } from '../lib/i18n';
 import { AppScreen } from '../types';
@@ -11,7 +11,7 @@ interface NavigationShellProps {
   isAdmin: boolean;
   language: string;
   onLanguageChange: (code: string) => void;
-  onNavigateTab: (screen: 'home' | 'history' | 'profile' | 'admin') => void;
+  onNavigateTab: (screen: 'home' | 'score' | 'history' | 'profile' | 'admin') => void;
   onBack: () => void;
   pageTitle?: string;
   children: React.ReactNode;
@@ -29,6 +29,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
   children,
 }) => {
   const t = getAppStrings(language);
+  const scoreLabel = language === 'bn' ? 'স্কোর' : language === 'hi' ? 'स्कोर' : 'Score';
   const isHomeTab =
     activeScreen === 'home' ||
     activeScreen === 'stream_select' ||
@@ -37,17 +38,17 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
     activeScreen === 'chat' ||
     activeScreen === 'solution' ||
     activeScreen === 'exam' ||
-    activeScreen === 'map_pointing' ||
-    activeScreen === 'score';
+    activeScreen === 'map_pointing';
 
   const navItems: Array<{
-    id: 'home' | 'history' | 'profile' | 'admin';
+    id: 'home' | 'score' | 'history' | 'profile' | 'admin';
     label: string;
     shortLabel: string;
     icon: React.FC<{ className?: string }>;
     active: boolean;
   }> = [
     { id: 'home', label: t.nav.home, shortLabel: t.nav.home, icon: Home, active: isHomeTab },
+    { id: 'score', label: scoreLabel, shortLabel: scoreLabel, icon: Trophy, active: activeScreen === 'score' },
     { id: 'history', label: t.nav.history, shortLabel: t.nav.historyShort, icon: History, active: activeScreen === 'history' },
     { id: 'profile', label: t.nav.profile, shortLabel: t.nav.profile, icon: User, active: activeScreen === 'profile' },
     ...(isAdmin
@@ -180,7 +181,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
       <nav
         aria-label="Mobile navigation"
         className={`md:hidden fixed bottom-0 left-0 right-0 z-40 h-[60px] bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe grid ${
-          isAdmin ? 'grid-cols-4' : 'grid-cols-3'
+          isAdmin ? 'grid-cols-5' : 'grid-cols-4'
         }`}
       >
         {navItems.map((item) => {

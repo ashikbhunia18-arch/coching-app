@@ -20,7 +20,7 @@ import { MapPointingView } from './components/map/MapPointingView';
 import { NavigationShell } from './components/NavigationShell';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProfileView } from './components/ProfileView';
-import { ScoreView, VIDYA_POINTS_PER_EXAM } from './components/ScoreView';
+import { ScoreView } from './components/ScoreView';
 import { SolutionView } from './components/SolutionView';
 import { SubjectChatView } from './components/SubjectChatView';
 import { getEffectiveLanguageCode, getLanguageByCode } from './data/curriculum';
@@ -520,7 +520,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
-  const resetToTab = useCallback((screen: 'home' | 'history' | 'profile' | 'admin') => {
+  const resetToTab = useCallback((screen: 'home' | 'score' | 'history' | 'profile' | 'admin') => {
     stopAllSpeech();
     if (screen === 'home') {
       setRouteStack([INITIAL_ROUTE]);
@@ -1189,12 +1189,9 @@ export default function App() {
             profile={profile}
             avatarUrl={avatarUrl}
             language={language}
-            vidyaPoints={exams.length * VIDYA_POINTS_PER_EXAM}
-            examCount={exams.length}
             onSelectLevel={handleSelectLevel}
             onOpenMyTrack={handleOpenMyTrack}
             onOpenHistory={() => resetToTab('history')}
-            onOpenScore={() => pushRoute({ screen: 'score' })}
           />
         )}
 
