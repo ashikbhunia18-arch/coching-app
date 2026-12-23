@@ -1,12 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  FastForward,
   Loader2,
   Maximize2,
   Minimize2,
   Pause,
   Play,
+  Rewind,
   RotateCcw,
   ShieldCheck,
   Video,
@@ -48,6 +50,8 @@ type DiagramTheme =
   | 'physics_mechanics'
   | 'chemistry_atom'
   | 'chemistry_reaction'
+  | 'math_whiteboard'
+  | 'math_trig'
   | 'math_geometry'
   | 'math_graph'
   | 'geo_monsoon'
@@ -76,6 +80,11 @@ interface VideoLabels {
   autoFlowNote: string;
   prev: string;
   next: string;
+  boardLesson: string;
+  skipHint: string;
+  questionLabel: string;
+  seekLabel: string;
+  secondsShort: (sec: number) => string;
 }
 
 function getVideoLabels(langCode: string): VideoLabels {
@@ -98,6 +107,11 @@ function getVideoLabels(langCode: string): VideoLabels {
       autoFlowNote: 'নিজে থেকেই প্রতিটি লাইন ও চিত্র একে একে পরিবর্তিত হবে',
       prev: 'আগের',
       next: 'পরের',
+      boardLesson: 'বোর্ড সমাধান',
+      skipHint: 'দুইবার ট্যাপ: ±৫ সে.',
+      questionLabel: 'প্রশ্ন',
+      seekLabel: 'ভিডিও টাইমলাইন',
+      secondsShort: (sec) => `${sec} সে.`,
     };
   }
   if (langCode === 'hi') {
@@ -119,6 +133,11 @@ function getVideoLabels(langCode: string): VideoLabels {
       autoFlowNote: 'प्रत्येक पंक्ति और चित्र स्वतः बदलेंगे',
       prev: 'पिछला',
       next: 'अगला',
+      boardLesson: 'बोर्ड समाधान',
+      skipHint: 'डबल टैप: ±5 से.',
+      questionLabel: 'प्रश्न',
+      seekLabel: 'वीडियो टाइमलाइन',
+      secondsShort: (sec) => `${sec} से.`,
     };
   }
   return {
@@ -139,6 +158,11 @@ function getVideoLabels(langCode: string): VideoLabels {
     autoFlowNote: 'Diagrams and lines advance automatically with narration',
     prev: 'Prev',
     next: 'Next',
+    boardLesson: 'Board Solution',
+    skipHint: 'Double-tap: ±5s',
+    questionLabel: 'Question',
+    seekLabel: 'Video timeline',
+    secondsShort: (sec) => `${sec}s`,
   };
 }
 
@@ -285,19 +309,101 @@ function pickDiagramTheme(subject: string, question: string, steps: string[]): {
   }
 
   if (s.includes('math') || s.includes('গণিত') || s.includes('गणित')) {
-    if (
-      corpus.includes('triangle') ||
-      corpus.includes('circle') ||
-      corpus.includes('angle') ||
-      corpus.includes('pythagoras') ||
-      corpus.includes('ত্রিভুজ') ||
-      corpus.includes('বৃত্ত') ||
-      corpus.includes('জ্যামিতি') ||
-      corpus.includes('त्रिभुज')
-    ) {
+    const trigRegex =
+      /\b(trig|trigonometry|trigonometric|sin|cos|tan|cot|sec|cosec|csc|sine|cosine|tangent|cotangent|secant|cosecant|arcsin|arccos|arctan|theta|radian|radians|hypotenuse|elevation|depression)\b/i;
+    const trigIndic = [
+      'ত্রিকোণমিতি',
+      'त्रिकोणमिति',
+      'উন্নতি কোণ',
+      'অবনতি কোণ',
+      'অতিভুজ',
+      'সাইন',
+      'কসাইন',
+      'ট্যানজেন্ট',
+      'θ',
+      'लंब',
+      'कर्ण',
+    ];
+    if (trigRegex.test(corpus) || trigIndic.some((kw) => corpus.includes(kw))) {
+      return { theme: 'math_trig', isSafeSchematic: false };
+    }
+
+    const geometryRegex =
+      /\b(triangle|triangles|circle|circles|angle|angles|pythagoras|pythagorean|geometry|geometric|theorem|quadrilateral|polygon|parallelogram|trapezium|trapezoid|rhombus|rectangle|square|chord|arc|sector|segment|mensuration|area|volume|surface area|cylinder|cone|sphere|hemisphere|cube|cuboid|prism|pyramid|perimeter|circumference|radius|diameter|congruent|similar|bisector|perpendicular|diagonal)\b/i;
+    const geometryIndic = [
+      'ত্রিভুজ',
+      'বৃত্ত',
+      'জ্যামিতি',
+      'কোণ',
+      'ক্ষেত্রফল',
+      'আয়তন',
+      'আয়তন',
+      'উপপাদ্য',
+      'চতুর্ভুজ',
+      'গোলক',
+      'শঙ্কু',
+      'চোঙ',
+      'বর্গক্ষেত্র',
+      'আয়তক্ষেত্র',
+      'ব্যাসার্ধ',
+      'ব্যাস',
+      'পরিসীমা',
+      'পরিধি',
+      'সমকোণী',
+      'লম্ব',
+      'পিথাগোরাস',
+      'त्रिभुज',
+      'वृत्त',
+      'ज्यामिति',
+      'कोण',
+      'क्षेत्रफल',
+      'आयतन',
+      'प्रमेय',
+      'बेलन',
+      'शंकु',
+      'गोला',
+      'परिमाप',
+      'परिधि',
+      'त्रिज्या',
+    ];
+    if (geometryRegex.test(corpus) || geometryIndic.some((kw) => corpus.includes(kw))) {
       return { theme: 'math_geometry', isSafeSchematic: false };
     }
-    return { theme: 'math_graph', isSafeSchematic: false };
+
+    const graphConceptRegex =
+      /\b(graph|graphs|graphical|coordinate|coordinates|cartesian|slope|gradient|parabola|ellipse|hyperbola|conic|locus|calculus|derivative|derivatives|differentiation|differentiate|integral|integrals|integration|integrate|limit|limits|curve|curves|histogram|ogive|pie chart|bar graph|probability|venn|vector|vectors|matrix|matrices|determinant|asymptote|domain|range)\b/i;
+    const graphConceptIndic = [
+      'গ্রাফ',
+      'লেখচিত্র',
+      'স্থানাঙ্ক',
+      'অন্তরকলন',
+      'সমাকলন',
+      'অবকলন',
+      'সীমা',
+      'ভেক্টর',
+      'ম্যাট্রিক্স',
+      'নির্ণায়ক',
+      'সম্ভাবনা',
+      'পরাবৃত্ত',
+      'উপবৃত্ত',
+      'অধিবৃত্ত',
+      'নতি',
+      'ग्राफ',
+      'निर्देशांक',
+      'अवकलन',
+      'समाकलन',
+      'सदिश',
+      'आव्यूह',
+      'सारणिक',
+      'प्रायिकता',
+      'परवलय',
+    ];
+    if (graphConceptRegex.test(corpus) || graphConceptIndic.some((kw) => corpus.includes(kw))) {
+      return { theme: 'math_graph', isSafeSchematic: false };
+    }
+
+    // Normal equations, algebra, arithmetic, simplification, word problems → progressive board writing
+    return { theme: 'math_whiteboard', isSafeSchematic: false };
   }
 
   if (s.includes('chem') || s.includes('রসায়ন') || s.includes('রসায়ন') || s.includes('रसायन')) {
@@ -696,6 +802,70 @@ const AnimatedDiagramCanvas: React.FC<{
         </g>
       )}
 
+      {/* Math: Trigonometry (Right Triangle & Ratios) */}
+      {theme === 'math_trig' && (
+        <g transform="translate(0, 8)">
+          <polygon
+            points="145,212 145,70 405,212"
+            fill="rgba(56,189,248,0.12)"
+            stroke={activeStroke}
+            strokeWidth="3"
+            strokeLinejoin="round"
+          />
+          {/* Right angle marker at B (145, 212) */}
+          <rect x="145" y="188" width="24" height="24" fill="none" stroke={amberStroke} strokeWidth="2.5" />
+          {/* Angle theta arc at C (405, 212) */}
+          <path
+            d="M 358 212 A 47 47 0 0 1 364 190"
+            fill="none"
+            stroke={greenStroke}
+            strokeWidth="3"
+            className={isPlaying ? pulseClass : ''}
+          />
+          <text x="342" y="203" fill="#6EE7B7" fontSize="16" fontWeight="bold">θ</text>
+          {/* Side highlights synced with phase */}
+          <line
+            x1="145"
+            y1="70"
+            x2="145"
+            y2="212"
+            stroke={phase === 0 || phase === 2 ? amberStroke : activeStroke}
+            strokeWidth={phase === 0 || phase === 2 ? 5 : 3}
+          />
+          <line
+            x1="145"
+            y1="212"
+            x2="405"
+            y2="212"
+            stroke={phase === 1 || phase === 2 ? greenStroke : activeStroke}
+            strokeWidth={phase === 1 || phase === 2 ? 5 : 3}
+          />
+          <line
+            x1="145"
+            y1="70"
+            x2="405"
+            y2="212"
+            stroke={phase === 0 || phase === 1 || phase === 3 ? '#F472B6' : activeStroke}
+            strokeWidth={phase === 0 || phase === 1 || phase === 3 ? 5 : 3}
+          />
+          {/* Vertex labels */}
+          <text x="132" y="64" textAnchor="end" fill="#F8FAFC" fontSize="13" fontWeight="bold">A</text>
+          <text x="130" y="220" textAnchor="end" fill="#F8FAFC" fontSize="13" fontWeight="bold">B (90°)</text>
+          <text x="416" y="220" fill="#F8FAFC" fontSize="13" fontWeight="bold">C</text>
+          {/* Side names */}
+          <text x="134" y="144" textAnchor="end" fill={phase === 0 || phase === 2 ? '#FDE68A' : '#CBD5E1'} fontSize="12" fontWeight="bold">P (Opp)</text>
+          <text x="275" y="236" textAnchor="middle" fill={phase === 1 || phase === 2 ? '#6EE7B7' : '#CBD5E1'} fontSize="12" fontWeight="bold">B (Adj)</text>
+          <text x="285" y="128" textAnchor="middle" fill={phase === 3 ? '#F9A8D4' : '#CBD5E1'} fontSize="12" fontWeight="bold">H (Hyp)</text>
+          {/* Formula panel */}
+          <rect x="444" y="54" width="166" height="148" rx="14" fill="rgba(15,23,42,0.85)" stroke="rgba(148,163,184,0.35)" strokeWidth="1.5" />
+          <text x="527" y="84" textAnchor="middle" fill={phase === 0 ? '#FDE68A' : '#94A3B8'} fontSize="14" fontWeight="bold">sin θ = P / H</text>
+          <text x="527" y="114" textAnchor="middle" fill={phase === 1 ? '#6EE7B7' : '#94A3B8'} fontSize="14" fontWeight="bold">cos θ = B / H</text>
+          <text x="527" y="144" textAnchor="middle" fill={phase === 2 ? '#7DD3FC' : '#94A3B8'} fontSize="14" fontWeight="bold">tan θ = P / B</text>
+          <line x1="464" y1="160" x2="590" y2="160" stroke="rgba(148,163,184,0.28)" strokeWidth="1" />
+          <text x="527" y="183" textAnchor="middle" fill={phase === 3 ? '#F9A8D4' : '#E2E8F0'} fontSize="12" fontWeight="bold">sin²θ + cos²θ = 1</text>
+        </g>
+      )}
+
       {/* Math: Geometry */}
       {theme === 'math_geometry' && (
         <g transform="translate(0, 10)">
@@ -885,6 +1055,186 @@ const AnimatedDiagramCanvas: React.FC<{
   );
 };
 
+function splitGraphemes(text: string): string[] {
+  if (!text) return [];
+  try {
+    const IntlAny = Intl as unknown as {
+      Segmenter?: new (
+        locales?: string | string[],
+        options?: { granularity: 'grapheme' },
+      ) => { segment: (input: string) => Iterable<{ segment: string }> };
+    };
+    if (IntlAny.Segmenter) {
+      const seg = new IntlAny.Segmenter(undefined, { granularity: 'grapheme' });
+      return Array.from(seg.segment(text), (part) => part.segment);
+    }
+  } catch {
+    // Fallback below
+  }
+  return Array.from(text);
+}
+
+function formatVideoTime(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function findStepIndexAtTime(targetSec: number, stepStartTimes: number[]): number {
+  if (stepStartTimes.length === 0) return 0;
+  for (let i = stepStartTimes.length - 1; i >= 0; i -= 1) {
+    if (targetSec >= stepStartTimes[i] - 0.05) {
+      return i;
+    }
+  }
+  return 0;
+}
+
+interface MathWhiteboardCanvasProps {
+  question: string;
+  questionLabel: string;
+  steps: string[];
+  displayIdx: number;
+  stepProgress: number;
+  hasStartedOnce: boolean;
+  isPlaying: boolean;
+  hasFinished: boolean;
+  isFullscreen: boolean;
+  dir?: 'ltr' | 'rtl';
+}
+
+const MathWhiteboardCanvas: React.FC<MathWhiteboardCanvasProps> = ({
+  question,
+  questionLabel,
+  steps,
+  displayIdx,
+  stepProgress,
+  hasStartedOnce,
+  isPlaying,
+  hasFinished,
+  isFullscreen,
+  dir = 'ltr',
+}) => {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeLineRef = useRef<HTMLDivElement | null>(null);
+
+  const activeGraphemes = useMemo(
+    () => splitGraphemes(steps[displayIdx] || ''),
+    [steps, displayIdx],
+  );
+
+  // Scroll smoothly so the active line being written stays visible
+  useEffect(() => {
+    if (!hasStartedOnce) return;
+    const container = scrollContainerRef.current;
+    const activeEl = activeLineRef.current;
+    if (!container || !activeEl) return;
+    const elBottom = activeEl.offsetTop + activeEl.offsetHeight;
+    const targetTop = Math.max(0, elBottom - container.clientHeight + 36);
+    container.scrollTo({ top: targetTop, behavior: 'smooth' });
+  }, [displayIdx, hasStartedOnce, hasFinished, isFullscreen]);
+
+  const shownSteps = hasFinished
+    ? steps
+    : hasStartedOnce
+      ? steps.slice(0, Math.min(steps.length, displayIdx + 1))
+      : [];
+
+  return (
+    <div
+      dir={dir}
+      className={`vp-whiteboard-grid relative w-full h-full flex flex-col bg-[#0B1220] text-slate-100 ${
+        isFullscreen ? 'px-5 sm:px-10 py-5 sm:py-7' : 'px-4 sm:px-6 py-3.5 sm:py-4'
+      }`}
+    >
+      {/* Question header pinned on the board */}
+      <div className="shrink-0 pb-2.5 mb-3 border-b border-slate-800/90 flex items-start gap-2.5">
+        <span className="shrink-0 mt-0.5 px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/30 text-sky-300 text-[11px] font-semibold">
+          {questionLabel}
+        </span>
+        <p
+          className={`font-semibold text-white leading-snug line-clamp-2 ${
+            isFullscreen ? 'text-base sm:text-xl' : 'text-sm sm:text-base'
+          }`}
+        >
+          {question}
+        </p>
+      </div>
+
+      {/* Progressive board writing area */}
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-2.5 sm:space-y-3"
+      >
+        {shownSteps.map((step, i) => {
+          const isCurrentActive = !hasFinished && i === displayIdx;
+          const isFinalStep = hasFinished && i === steps.length - 1;
+
+          let renderedText = step;
+          let showCaret = false;
+
+          if (isCurrentActive) {
+            if (!isPlaying && stepProgress <= 0.01) {
+              renderedText = step;
+            } else {
+              const clamped = Math.max(0.04, Math.min(1, stepProgress));
+              const charCount = Math.max(1, Math.round(activeGraphemes.length * clamped));
+              renderedText = activeGraphemes.slice(0, charCount).join('');
+              showCaret = isPlaying && charCount < activeGraphemes.length;
+            }
+          }
+
+          return (
+            <div
+              key={`${i}-${step.slice(0, 18)}`}
+              ref={isCurrentActive || isFinalStep ? activeLineRef : undefined}
+              className={`flex items-start gap-2.5 sm:gap-3 rounded-xl px-3 py-2 transition-colors duration-300 ${
+                isCurrentActive
+                  ? 'bg-sky-500/12 border border-sky-400/35'
+                  : isFinalStep
+                    ? 'bg-emerald-500/14 border border-emerald-400/40'
+                    : 'bg-slate-900/45 border border-slate-800/70'
+              }`}
+            >
+              <span
+                className={`shrink-0 mt-0.5 font-mono tabular-nums text-[11px] font-bold px-1.5 py-0.5 rounded ${
+                  isCurrentActive
+                    ? 'bg-sky-500/25 text-sky-200'
+                    : isFinalStep
+                      ? 'bg-emerald-500/25 text-emerald-200'
+                      : 'bg-slate-800 text-slate-400'
+                }`}
+              >
+                {String(i + 1).padStart(2, '0')}
+              </span>
+              <p
+                className={`leading-relaxed font-medium tracking-[0.01em] break-words flex-1 ${
+                  isFullscreen ? 'text-base sm:text-xl' : 'text-sm sm:text-[15px]'
+                } ${
+                  isCurrentActive
+                    ? 'text-white'
+                    : isFinalStep
+                      ? 'text-emerald-100 font-semibold'
+                      : 'text-slate-200/90'
+                }`}
+              >
+                {renderedText}
+                {showCaret && (
+                  <span
+                    aria-hidden="true"
+                    className="vp-caret-blink inline-block w-[2.5px] h-[1.05em] ml-0.5 -mb-[2px] bg-sky-400 align-baseline rounded-sm"
+                  />
+                )}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
 export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
   question,
   subject,
@@ -906,13 +1256,44 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
   onCloseVideo,
 }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const [scrubSec, setScrubSec] = useState<number | null>(null);
+  const [skipFeedback, setSkipFeedback] = useState<{ side: 'left' | 'right'; key: number } | null>(
+    null,
+  );
+
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
+  const pendingOffsetRef = useRef<{ stepIdx: number; sec: number } | null>(null);
+  const lastTapRef = useRef<{ side: 'left' | 'right'; time: number } | null>(null);
+  const skipTimerRef = useRef<number | null>(null);
+  const scrubActiveRef = useRef(false);
   const labels = getVideoLabels(languageCode);
 
   const { theme, isSafeSchematic } = useMemo(
     () => pickDiagramTheme(subject, question, steps),
     [subject, question, steps],
   );
+  const isWhiteboardMode = theme === 'math_whiteboard';
+
+  // Estimate per-step playback durations from character length so the timeline moves naturally
+  const { stepDurations, stepStartTimes, totalDuration } = useMemo(() => {
+    const durations = steps.map((line) => {
+      const len = splitGraphemes((line || '').trim()).length;
+      return Math.max(2.6, Math.min(11, Math.round(len * 0.095 * 10) / 10));
+    });
+    const starts: number[] = [];
+    let acc = 0;
+    for (const d of durations) {
+      starts.push(acc);
+      acc += d;
+    }
+    return {
+      stepDurations: durations,
+      stepStartTimes: starts,
+      totalDuration: Math.max(1, acc),
+    };
+  }, [steps]);
 
   const safeTotal = Math.max(1, steps.length);
   const displayIdx =
@@ -921,24 +1302,160 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
       : hasFinished
         ? steps.length - 1
         : Math.max(0, Math.min(steps.length - 1, visibleCount - 1));
-  const currentLineText = steps[displayIdx] || question;
+
+  // If user is dragging the timeline, preview the target step directly on screen
+  const effectiveSec = isScrubbing && scrubSec !== null ? scrubSec : elapsedSec;
+  const previewStepIdx =
+    isScrubbing && scrubSec !== null
+      ? findStepIndexAtTime(scrubSec, stepStartTimes)
+      : displayIdx;
+
+  const currentLineText = steps[previewStepIdx] || question;
+  const hasStartedOnce = isPlaying || isPaused || hasFinished || visibleCount > 0;
+
+  // Reset clock when question or steps change
+  useEffect(() => {
+    pendingOffsetRef.current = null;
+    setElapsedSec(0);
+    setScrubSec(null);
+    setIsScrubbing(false);
+  }, [question, steps]);
+
+  // Snap timeline cleanly when active step changes or finishes
+  useEffect(() => {
+    if (hasFinished) {
+      pendingOffsetRef.current = null;
+      setElapsedSec(totalDuration);
+      return;
+    }
+    if (!hasStartedOnce) {
+      setElapsedSec(0);
+      return;
+    }
+    if (activeLineIdx >= 0 && activeLineIdx < stepStartTimes.length) {
+      const pending = pendingOffsetRef.current;
+      if (pending && pending.stepIdx === activeLineIdx) {
+        setElapsedSec(pending.sec);
+        pendingOffsetRef.current = null;
+      } else {
+        setElapsedSec(stepStartTimes[activeLineIdx]);
+      }
+    }
+  }, [activeLineIdx, hasFinished, hasStartedOnce, stepStartTimes, totalDuration]);
+
+  // Smooth intra-step clock tick while audio is actively playing
+  useEffect(() => {
+    if (!isPlaying || isPaused || isBuffering || hasFinished || isScrubbing) return;
+    const stepStart = stepStartTimes[displayIdx] ?? 0;
+    const stepDur = stepDurations[displayIdx] ?? 3;
+    const stepEnd = Math.min(totalDuration, stepStart + stepDur);
+
+    const timer = window.setInterval(() => {
+      setElapsedSec((prev) => {
+        if (prev >= stepEnd - 0.05) return prev;
+        return Math.min(stepEnd, prev + 0.1);
+      });
+    }, 100);
+
+    return () => window.clearInterval(timer);
+  }, [
+    isPlaying,
+    isPaused,
+    isBuffering,
+    hasFinished,
+    isScrubbing,
+    displayIdx,
+    stepStartTimes,
+    stepDurations,
+    totalDuration,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (skipTimerRef.current !== null) {
+        window.clearTimeout(skipTimerRef.current);
+      }
+    };
+  }, []);
+
+  const stepStartForPreview = stepStartTimes[previewStepIdx] ?? 0;
+  const stepDurForPreview = stepDurations[previewStepIdx] ?? 1;
+  const stepProgress = hasFinished
+    ? 1
+    : !hasStartedOnce
+      ? 0
+      : Math.max(0, Math.min(1, (effectiveSec - stepStartForPreview) / stepDurForPreview));
+
   const progressPct = hasFinished
     ? 100
-    : isPlaying || isPaused || visibleCount > 0
-      ? Math.round(((displayIdx + 1) / safeTotal) * 100)
-      : 0;
+    : Math.max(0, Math.min(100, (effectiveSec / totalDuration) * 100));
 
-  const hasStartedOnce = isPlaying || isPaused || hasFinished || visibleCount > 0;
+  const jumpToTimestamp = useCallback(
+    (targetSecRaw: number) => {
+      const targetSec = Math.max(0, Math.min(totalDuration, targetSecRaw));
+      const targetIdx = findStepIndexAtTime(targetSec, stepStartTimes);
+      pendingOffsetRef.current = { stepIdx: targetIdx, sec: targetSec };
+      setElapsedSec(targetSec);
+      onJumpToLine(targetIdx);
+    },
+    [totalDuration, stepStartTimes, onJumpToLine],
+  );
+
+  const handleSkipBy = useCallback(
+    (deltaSec: number) => {
+      if (!hasStartedOnce && steps.length === 0) return;
+      const side: 'left' | 'right' = deltaSec < 0 ? 'left' : 'right';
+      const baseSec = isScrubbing && scrubSec !== null ? scrubSec : elapsedSec;
+      const targetSec = Math.max(0, Math.min(totalDuration, baseSec + deltaSec));
+      jumpToTimestamp(targetSec);
+      setSkipFeedback({ side, key: Date.now() });
+      if (skipTimerRef.current !== null) {
+        window.clearTimeout(skipTimerRef.current);
+      }
+      skipTimerRef.current = window.setTimeout(() => {
+        setSkipFeedback(null);
+      }, 650);
+    },
+    [hasStartedOnce, steps.length, isScrubbing, scrubSec, elapsedSec, totalDuration, jumpToTimestamp],
+  );
+
+  const handleStagePointerUp = (side: 'left' | 'right') => {
+    if (!hasStartedOnce) return;
+    const now = Date.now();
+    const prev = lastTapRef.current;
+    if (prev && prev.side === side && now - prev.time < 320) {
+      lastTapRef.current = null;
+      handleSkipBy(side === 'right' ? 5 : -5);
+    } else {
+      lastTapRef.current = { side, time: now };
+    }
+  };
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isFullscreen) {
         setIsFullscreen(false);
+        return;
+      }
+      if (!hasStartedOnce) return;
+      const target = e.target as HTMLElement | null;
+      const isFormEl =
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+      if (isFormEl) return;
+      const insidePlayer =
+        isFullscreen || (target && playerContainerRef.current?.contains(target));
+      if (!insidePlayer) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleSkipBy(-5);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleSkipBy(5);
       }
     };
     const handleFsChange = () => {
       if (!document.fullscreenElement && isFullscreen) {
-        // Keep CSS fullscreen consistent when native fullscreen exits via browser button
         setIsFullscreen(false);
       }
     };
@@ -948,12 +1465,11 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
       window.removeEventListener('keydown', handleKey);
       document.removeEventListener('fullscreenchange', handleFsChange);
     };
-  }, [isFullscreen]);
+  }, [isFullscreen, hasStartedOnce, handleSkipBy]);
 
   const toggleFullscreen = () => {
     const next = !isFullscreen;
     setIsFullscreen(next);
-    // Attempt native Fullscreen API gracefully; CSS fixed inset-0 ensures it always works inside APK/WebView/iframes
     try {
       if (next && playerContainerRef.current?.requestFullscreen) {
         playerContainerRef.current.requestFullscreen().catch(() => {});
@@ -965,27 +1481,36 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
     }
   };
 
+  const commitScrub = (val: number) => {
+    if (!scrubActiveRef.current) return;
+    scrubActiveRef.current = false;
+    setIsScrubbing(false);
+    setScrubSec(null);
+    jumpToTimestamp(val);
+  };
+
   return (
     <div
       ref={playerContainerRef}
+      tabIndex={0}
       className={
         isFullscreen
-          ? 'fixed inset-0 z-50 bg-slate-950 flex flex-col justify-between p-4 sm:p-6 overflow-y-auto'
-          : 'rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 shadow-sm'
+          ? 'fixed inset-0 z-50 bg-slate-950 flex flex-col justify-between overflow-hidden outline-none'
+          : 'rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 shadow-sm outline-none'
       }
     >
       {/* Top Player Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-slate-900/90 border-b border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-slate-900/90 border-b border-slate-800 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span className="w-7 h-7 rounded-lg bg-[#1D4ED8] text-white flex items-center justify-center shrink-0">
             <Video className="w-4 h-4" />
           </span>
           <div className="min-w-0">
             <p className="text-xs sm:text-sm font-semibold text-white truncate">
-              {labels.videoLesson} · {languageNativeLabel}
+              {isWhiteboardMode ? labels.boardLesson : labels.videoLesson} · {languageNativeLabel}
             </p>
             <p className="text-[11px] text-slate-400 truncate">
-              {labels.continuous}
+              {labels.continuous} · {labels.skipHint}
             </p>
           </div>
         </div>
@@ -1036,26 +1561,86 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
         </div>
       </div>
 
-      {/* Animated Stage + Subtitles */}
+      {/* Stage (Whiteboard for normal math OR Animated Diagram for conceptual math & other subjects) */}
       <div className={`relative flex flex-col justify-center ${isFullscreen ? 'flex-1 min-h-0' : ''}`}>
         <div
-          className={`relative w-full bg-gradient-to-b from-slate-900 to-slate-950 flex items-center justify-center px-2 sm:px-4 ${
-            isFullscreen ? 'flex-1 min-h-[260px]' : 'aspect-[16/9] max-h-[320px]'
+          className={`relative w-full overflow-hidden flex items-center justify-center ${
+            isWhiteboardMode
+              ? isFullscreen
+                ? 'flex-1 min-h-[260px]'
+                : 'h-[300px] sm:h-[340px]'
+              : isFullscreen
+                ? 'flex-1 min-h-[260px] bg-gradient-to-b from-slate-900 to-slate-950 px-2 sm:px-4'
+                : 'aspect-[16/9] max-h-[320px] bg-gradient-to-b from-slate-900 to-slate-950 px-2 sm:px-4'
           }`}
         >
-          <AnimatedDiagramCanvas
-            theme={theme}
-            stepIdx={displayIdx}
-            totalSteps={safeTotal}
-            isPlaying={isPlaying}
-          />
+          {isWhiteboardMode ? (
+            <MathWhiteboardCanvas
+              question={question}
+              questionLabel={labels.questionLabel}
+              steps={steps}
+              displayIdx={previewStepIdx}
+              stepProgress={stepProgress}
+              hasStartedOnce={hasStartedOnce}
+              isPlaying={isPlaying && !isScrubbing}
+              hasFinished={hasFinished && !isScrubbing}
+              isFullscreen={isFullscreen}
+              dir={dir}
+            />
+          ) : (
+            <AnimatedDiagramCanvas
+              theme={theme}
+              stepIdx={previewStepIdx}
+              totalSteps={safeTotal}
+              isPlaying={isPlaying}
+            />
+          )}
+
+          {/* Double-tap ±5s skip zones (active once lesson starts; never blocks buttons) */}
+          {hasStartedOnce && (
+            <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-2">
+              <div
+                aria-hidden="true"
+                onPointerUp={() => handleStagePointerUp('left')}
+                className="pointer-events-auto h-full w-full touch-manipulation select-none"
+              />
+              <div
+                aria-hidden="true"
+                onPointerUp={() => handleStagePointerUp('right')}
+                className="pointer-events-auto h-full w-full touch-manipulation select-none"
+              />
+            </div>
+          )}
+
+          {/* Animated ±5s skip ripple overlay */}
+          {skipFeedback && (
+            <div
+              key={skipFeedback.key}
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-y-0 z-20 flex items-center justify-center w-1/2 ${
+                skipFeedback.side === 'left' ? 'left-0' : 'right-0'
+              }`}
+            >
+              <div className="vp-skip-ripple flex flex-col items-center justify-center gap-1 w-24 h-24 rounded-full bg-slate-950/75 border border-white/20 text-white shadow-xl backdrop-blur-xs">
+                {skipFeedback.side === 'left' ? (
+                  <Rewind className="w-6 h-6 text-sky-300" />
+                ) : (
+                  <FastForward className="w-6 h-6 text-sky-300" />
+                )}
+                <span className="text-xs font-bold tabular-nums">
+                  {skipFeedback.side === 'left' ? '−' : '+'}
+                  {labels.secondsShort(5)}
+                </span>
+              </div>
+            </div>
+          )}
 
           {/* Overlay Play Trigger before first start */}
           {!hasStartedOnce && (
             <button
               type="button"
               onClick={onPlay}
-              className="absolute inset-0 bg-slate-950/55 hover:bg-slate-950/45 transition-colors flex flex-col items-center justify-center gap-3 text-white p-4 text-center cursor-pointer"
+              className="absolute inset-0 z-30 bg-slate-950/55 hover:bg-slate-950/45 transition-colors flex flex-col items-center justify-center gap-3 text-white p-4 text-center cursor-pointer"
             >
               <span className="w-16 h-16 rounded-full bg-[#1D4ED8] shadow-xl ring-4 ring-white/25 flex items-center justify-center">
                 <Play className="w-8 h-8 fill-white ml-1" />
@@ -1068,37 +1653,115 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
           )}
         </div>
 
-        {/* Live Subtitle Strip (Always visible in normal & fullscreen modes) */}
-        <div
-          dir={dir}
-          className="px-4 sm:px-6 py-3.5 bg-slate-900/95 border-t border-slate-800 space-y-1.5"
-        >
-          <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-sky-300">
-            <span className="inline-flex items-center gap-1.5">
-              <Volume2 className={`w-3.5 h-3.5 ${isPlaying ? 'animate-pulse' : ''}`} />
-              <span>
+        {/* Status / Live Subtitle Strip */}
+        {isWhiteboardMode ? (
+          <div className="px-4 sm:px-6 py-2 bg-slate-900/95 border-t border-slate-800 flex items-center justify-between gap-2 text-[11px] font-medium text-sky-300 shrink-0">
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <Volume2 className={`w-3.5 h-3.5 shrink-0 ${isPlaying ? 'animate-pulse' : ''}`} />
+              <span className="truncate">
                 {isBuffering
                   ? labels.preparingVoice
-                  : hasFinished
+                  : hasFinished && !isScrubbing
                     ? labels.completed
-                    : labels.lineOf(displayIdx + 1, safeTotal)}
+                    : labels.lineOf(previewStepIdx + 1, safeTotal)}
               </span>
             </span>
             {audioNotice && <span className="text-amber-300 truncate">{audioNotice}</span>}
           </div>
-          <p className={`${isFullscreen ? 'text-base sm:text-xl' : 'text-sm sm:text-[15px]'} text-white font-medium leading-relaxed`}>
-            {currentLineText}
-          </p>
-        </div>
+        ) : (
+          <div
+            dir={dir}
+            className="px-4 sm:px-6 py-3 bg-slate-900/95 border-t border-slate-800 space-y-1.5 shrink-0"
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-sky-300">
+              <span className="inline-flex items-center gap-1.5">
+                <Volume2 className={`w-3.5 h-3.5 ${isPlaying ? 'animate-pulse' : ''}`} />
+                <span>
+                  {isBuffering
+                    ? labels.preparingVoice
+                    : hasFinished && !isScrubbing
+                      ? labels.completed
+                      : labels.lineOf(previewStepIdx + 1, safeTotal)}
+                </span>
+              </span>
+              {audioNotice && <span className="text-amber-300 truncate">{audioNotice}</span>}
+            </div>
+            <p
+              className={`${
+                isFullscreen ? 'text-base sm:text-xl' : 'text-sm sm:text-[15px]'
+              } text-white font-medium leading-relaxed`}
+            >
+              {currentLineText}
+            </p>
+          </div>
+        )}
       </div>
 
-      {/* Continuous Progress Scrubber & Controls */}
-      <div className="px-4 py-3 bg-slate-950 border-t border-slate-800 space-y-2.5">
-        <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-          <div
-            className="h-full bg-[#38BDF8] transition-all duration-500 ease-out"
-            style={{ width: `${progressPct}%` }}
-          />
+      {/* Interactive Timeline Scrubber & Controls */}
+      <div className="px-4 py-3 bg-slate-950 border-t border-slate-800 space-y-2.5 shrink-0">
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 tabular-nums">
+            <span className="text-slate-200 font-medium">
+              {formatVideoTime(effectiveSec)} / {formatVideoTime(totalDuration)}
+            </span>
+            <span>
+              {labels.lineOf(previewStepIdx + 1, safeTotal)}
+            </span>
+          </div>
+
+          <div className="relative h-6 flex items-center">
+            {/* Visual track behind native accessible range slider */}
+            <div className="pointer-events-none absolute inset-x-0 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+              <div
+                className={`h-full bg-[#38BDF8] ${isScrubbing ? '' : 'transition-[width] duration-150 ease-linear'}`}
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+
+            {/* Subtle step divider markers along the track */}
+            <div className="pointer-events-none absolute inset-x-0 h-1.5">
+              {stepStartTimes.slice(1).map((st, idx) => (
+                <span
+                  key={idx}
+                  className="absolute top-0 bottom-0 w-[1.5px] bg-slate-950/80"
+                  style={{ left: `${(st / totalDuration) * 100}%` }}
+                />
+              ))}
+            </div>
+
+            <input
+              type="range"
+              aria-label={labels.seekLabel}
+              min={0}
+              max={totalDuration}
+              step={0.1}
+              value={Math.min(totalDuration, Math.max(0, effectiveSec))}
+              onPointerDown={() => {
+                scrubActiveRef.current = true;
+              }}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                scrubActiveRef.current = true;
+                setIsScrubbing(true);
+                setScrubSec(val);
+              }}
+              onPointerUp={(e) => commitScrub(Number((e.target as HTMLInputElement).value))}
+              onMouseUp={(e) => commitScrub(Number((e.target as HTMLInputElement).value))}
+              onTouchEnd={(e) => commitScrub(Number((e.target as HTMLInputElement).value))}
+              onKeyUp={(e) => {
+                if (
+                  e.key === 'ArrowLeft' ||
+                  e.key === 'ArrowRight' ||
+                  e.key === 'Home' ||
+                  e.key === 'End'
+                ) {
+                  scrubActiveRef.current = true;
+                  commitScrub(Number((e.target as HTMLInputElement).value));
+                }
+              }}
+              className="vp-timeline-range relative z-10 w-full h-6"
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1129,7 +1792,11 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
 
             <button
               type="button"
-              onClick={onReplay}
+              onClick={() => {
+                pendingOffsetRef.current = null;
+                setElapsedSec(0);
+                onReplay();
+              }}
               className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-medium hover:bg-slate-700 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -1140,23 +1807,47 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              disabled={displayIdx <= 0}
-              onClick={() => onJumpToLine(Math.max(0, displayIdx - 1))}
-              aria-label={labels.prev}
+              disabled={!hasStartedOnce || effectiveSec <= 0.1}
+              onClick={() => handleSkipBy(-5)}
+              aria-label={`-${labels.secondsShort(5)}`}
+              title={`-${labels.secondsShort(5)}`}
               className="min-h-[36px] px-2.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35 inline-flex items-center gap-1 text-xs font-medium cursor-pointer"
             >
+              <Rewind className="w-3.5 h-3.5" />
+              <span className="tabular-nums">-5s</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!hasStartedOnce || effectiveSec >= totalDuration - 0.1}
+              onClick={() => handleSkipBy(5)}
+              aria-label={`+${labels.secondsShort(5)}`}
+              title={`+${labels.secondsShort(5)}`}
+              className="min-h-[36px] px-2.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35 inline-flex items-center gap-1 text-xs font-medium cursor-pointer"
+            >
+              <span className="tabular-nums">+5s</span>
+              <FastForward className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              disabled={displayIdx <= 0}
+              onClick={() => jumpToTimestamp(stepStartTimes[Math.max(0, displayIdx - 1)] ?? 0)}
+              aria-label={labels.prev}
+              className="min-h-[36px] px-2 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35 inline-flex items-center justify-center text-xs font-medium cursor-pointer"
+            >
               <ChevronLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">{labels.prev}</span>
             </button>
 
             <button
               type="button"
               disabled={displayIdx >= steps.length - 1}
-              onClick={() => onJumpToLine(Math.min(steps.length - 1, displayIdx + 1))}
+              onClick={() =>
+                jumpToTimestamp(stepStartTimes[Math.min(steps.length - 1, displayIdx + 1)] ?? 0)
+              }
               aria-label={labels.next}
-              className="min-h-[36px] px-2.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35 inline-flex items-center gap-1 text-xs font-medium cursor-pointer"
+              className="min-h-[36px] px-2 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-35 inline-flex items-center justify-center text-xs font-medium cursor-pointer"
             >
-              <span className="hidden sm:inline">{labels.next}</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
