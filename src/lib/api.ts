@@ -24,11 +24,17 @@ export function getApiBaseUrl(): string {
       protocol === 'ionic:' ||
       protocol === 'file:';
 
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isAndroid = /android/i.test(ua);
+    const isAndroidWebView = isAndroid && /;\s*wv\)/i.test(ua);
+
     // Default Capacitor Android WebView origin is https://localhost (with no port)
     const isCapacitorLocalOrigin =
-      (protocol === 'https:' || protocol === 'http:') &&
-      hostname === 'localhost' &&
-      !port;
+      isAndroidWebView ||
+      (isAndroid &&
+        (protocol === 'https:' || protocol === 'http:') &&
+        hostname === 'localhost' &&
+        !port);
 
     if (isCapacitorNative || isCapacitorLocalOrigin) {
       return DEFAULT_REMOTE_API_ORIGIN;

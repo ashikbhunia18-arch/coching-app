@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -133,9 +135,21 @@ function getPageTitle(route: RouteState, language: string): string {
   }
 }
 
+function isInIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
 function isCapacitorWebView(): boolean {
   if (typeof window === 'undefined') return false;
   const { protocol, hostname, port } = window.location;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const isAndroid = /android/i.test(ua);
+  const isAndroidWv = isAndroid && /;\s*wv\)/i.test(ua);
   const hasCap = Boolean(
     (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.(),
   );
@@ -144,25 +158,31 @@ function isCapacitorWebView(): boolean {
     protocol === 'capacitor:' ||
     protocol === 'ionic:' ||
     protocol === 'file:' ||
-    ((protocol === 'https:' || protocol === 'http:') && hostname === 'localhost' && !port)
+    isAndroidWv ||
+    (isAndroid && (protocol === 'https:' || protocol === 'http:') && hostname === 'localhost' && !port)
   );
 }
 
+function getAuthErrorCode(err: unknown): string {
+  return err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+}
+
 function mapGoogleAuthError(err: unknown): string {
-  const code =
-    err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+  const code = getAuthErrorCode(err);
   switch (code) {
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
-      return 'Sign-in was cancelled. Tap Continue with Google to try again.';
+      return 'Sign-in window was closed. Click Continue with Google (or use redirect sign-in below) to try again.';
     case 'auth/popup-blocked':
     case 'auth/operation-not-supported-in-this-environment':
       return isCapacitorWebView()
         ? 'Android WebView blocks Google Sign-In popups. Open https://coching-app-tawny.vercel.app in Chrome (or install the VidyaPath web/TWA app) to sign in with Google.'
-        : 'Google Sign-In popup was blocked. Please allow popups in your browser and try again.';
+        : isInIframe()
+          ? 'Google Sign-In popup was blocked by your browser. Please allow popups for this site or open VidyaPath directly in a browser tab.'
+          : 'Google Sign-In popup was blocked by your browser. Use the Redirect Sign-In button below to log in without a popup.';
     case 'auth/unauthorized-domain': {
       const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
-      return `Domain "${host}" is not authorized in Firebase Console. Add "${host}" under Authentication → Settings → Authorized domains (note: for native Google Login on Android, use the Chrome TWA app at https://coching-app-tawny.vercel.app).`;
+      return `Domain "${host}" is not authorized in Firebase Console. Add "${host}" under Authentication → Settings → Authorized domains.`;
     }
     case 'auth/network-request-failed':
       return 'Network error. Please check your internet connection and try again.';
@@ -200,6 +220,7 @@ export default function App() {
 
   const lastBackPressRef = useRef<number>(0);
   const skipNextPopRef = useRef<boolean>(false);
+  const skipPopTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const stackRef = useRef<RouteState[]>(routeStack);
   stackRef.current = routeStack;
@@ -218,9 +239,25 @@ export default function App() {
     }, 2200);
   }, []);
 
-  // Firebase Auth state listener (Google Login only)
+  // Firebase Auth state listener + redirect sign-in result handler (Google Login)
   useEffect(() => {
     saveGuestMode(false);
+
+    if (!isInIframe() && !isCapacitorWebView()) {
+      getRedirectResult(auth)
+        .then((res) => {
+          if (res?.user) {
+            setAuthError(null);
+            setRouteStack([INITIAL_ROUTE]);
+          }
+        })
+        .catch((err) => {
+          const code = getAuthErrorCode(err);
+          if (code && code !== 'auth/no-current-user') {
+            setAuthError(mapGoogleAuthError(err));
+          }
+        });
+    }
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFbUser(user);
@@ -407,25 +444,34 @@ export default function App() {
     };
   }, [showProtectionNotice]);
 
-  // Native Capacitor Android Back button + Browser History API synchronization
+  // Native Capacitor Android Back button + PC/Mobile Browser History API synchronization
   useEffect(() => {
+    const isNativeMobile = isCapacitorWebView();
+
     try {
-      window.history.replaceState({ vpDepth: 0, screen: 'root' }, '');
-      window.history.pushState({ vpDepth: 0, screen: 'home', guard: true }, '');
+      if (isNativeMobile) {
+        window.history.replaceState({ vpDepth: 0, screen: 'root' }, '');
+        window.history.pushState({ vpDepth: 0, screen: 'home', guard: true }, '');
+      } else {
+        window.history.replaceState({ vpDepth: 0, screen: 'home' }, '');
+      }
     } catch {
       // Ignore sandbox history restrictions
     }
 
-    const handleBackAction = (fromNative: boolean) => {
+    const handleBackAction = (fromNative: boolean, stateDepth?: number) => {
       stopAllSpeech();
       const current = stackRef.current;
 
       if (current.length > 1) {
-        const nextLen = current.length - 1;
-        setRouteStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+        const nextLen =
+          typeof stateDepth === 'number' && stateDepth >= 0 && stateDepth < current.length - 1
+            ? Math.max(1, stateDepth + 1)
+            : current.length - 1;
+        setRouteStack((prev) => (prev.length > nextLen ? prev.slice(0, nextLen) : prev.length > 1 ? prev.slice(0, -1) : prev));
         window.scrollTo({ top: 0, behavior: 'auto' });
 
-        if (!fromNative) {
+        if (!fromNative && isNativeMobile) {
           const st = window.history.state as { vpDepth?: number; screen?: string } | null;
           if (!st || st.screen === 'root') {
             try {
@@ -438,7 +484,11 @@ export default function App() {
         return;
       }
 
-      // Already on Home (or Login) root: require double-back within 2s to exit
+      // Only apply double-back exit trap inside native Android/Capacitor WebView
+      if (!fromNative && !isNativeMobile) {
+        return;
+      }
+
       const now = Date.now();
       const capApp = (
         window as {
@@ -470,12 +520,18 @@ export default function App() {
       }
     };
 
-    const handlePopState = () => {
+    const handlePopState = (event: PopStateEvent) => {
       if (skipNextPopRef.current) {
         skipNextPopRef.current = false;
+        if (skipPopTimerRef.current !== null) {
+          window.clearTimeout(skipPopTimerRef.current);
+          skipPopTimerRef.current = null;
+        }
         return;
       }
-      handleBackAction(false);
+      const st = (event.state || window.history.state) as { vpDepth?: number } | null;
+      const depth = st && typeof st.vpDepth === 'number' ? st.vpDepth : undefined;
+      handleBackAction(false, depth);
     };
 
     window.addEventListener('popstate', handlePopState);
@@ -524,11 +580,16 @@ export default function App() {
       disposed = true;
       window.removeEventListener('popstate', handlePopState);
       activeHandle?.remove?.();
+      if (skipPopTimerRef.current !== null) {
+        window.clearTimeout(skipPopTimerRef.current);
+        skipPopTimerRef.current = null;
+      }
     };
   }, [showProtectionNotice]);
 
   const pushRoute = useCallback((next: RouteState) => {
     stopAllSpeech();
+    skipNextPopRef.current = false;
     const nextDepth = stackRef.current.length;
     setRouteStack((prev) => [...prev, next]);
     try {
@@ -541,18 +602,24 @@ export default function App() {
 
   const resetToTab = useCallback((screen: 'home' | 'score' | 'history' | 'profile' | 'admin') => {
     stopAllSpeech();
+    skipNextPopRef.current = false;
     if (screen === 'home') {
       setRouteStack([INITIAL_ROUTE]);
       try {
-        window.history.replaceState({ vpDepth: 0, screen: 'home', guard: true }, '');
+        window.history.replaceState({ vpDepth: 0, screen: 'home' }, '');
       } catch {
         // Ignore
       }
     } else {
       const next: RouteState = { screen };
+      const prevTop = stackRef.current[stackRef.current.length - 1];
       setRouteStack([INITIAL_ROUTE, next]);
       try {
-        window.history.pushState({ vpDepth: 1, screen }, '');
+        if (prevTop?.screen === screen && stackRef.current.length === 2) {
+          window.history.replaceState({ vpDepth: 1, screen }, '');
+        } else {
+          window.history.pushState({ vpDepth: 1, screen }, '');
+        }
       } catch {
         // Ignore
       }
@@ -567,6 +634,13 @@ export default function App() {
       setRouteStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
       if (st && typeof st.vpDepth === 'number' && st.vpDepth > 0) {
         skipNextPopRef.current = true;
+        if (skipPopTimerRef.current !== null) {
+          window.clearTimeout(skipPopTimerRef.current);
+        }
+        skipPopTimerRef.current = window.setTimeout(() => {
+          skipNextPopRef.current = false;
+          skipPopTimerRef.current = null;
+        }, 250);
         try {
           window.history.back();
         } catch {
@@ -576,6 +650,23 @@ export default function App() {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
   }, []);
+
+  const handleGoogleRedirectLogin = async () => {
+    if (isCapacitorWebView() || isInIframe()) {
+      setAuthError(
+        'Redirect sign-in requires opening VidyaPath directly in Chrome/Edge/Firefox at https://coching-app-tawny.vercel.app.',
+      );
+      return;
+    }
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err) {
+      setAuthError(mapGoogleAuthError(err));
+      setAuthLoading(false);
+    }
+  };
 
   const handleGoogleLogin = async () => {
     if (isCapacitorWebView()) {
@@ -590,7 +681,20 @@ export default function App() {
       await signInWithPopup(auth, googleProvider);
       setRouteStack([INITIAL_ROUTE]);
     } catch (err) {
-      setAuthError(mapGoogleAuthError(err));
+      const code = getAuthErrorCode(err);
+      if (
+        (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') &&
+        !isInIframe()
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          setAuthError(mapGoogleAuthError(redirectErr));
+        }
+      } else {
+        setAuthError(mapGoogleAuthError(err));
+      }
     } finally {
       setAuthLoading(false);
     }
@@ -1172,6 +1276,8 @@ export default function App() {
           language={language}
           onLanguageChange={handleLanguageChange}
           onGoogleLogin={handleGoogleLogin}
+          onGoogleRedirectLogin={handleGoogleRedirectLogin}
+          showRedirectOption={!isInIframe() && !isCapacitorWebView()}
           loading={authLoading}
           error={authError}
         />

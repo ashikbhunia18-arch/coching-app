@@ -68,27 +68,40 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
     <div className="min-h-screen bg-[#F7F8FA] text-slate-900 flex flex-col">
       {/* Desktop Top Bar (Strict 3-zone contract) */}
       <header className="hidden md:flex sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="w-full max-w-6xl mx-auto h-16 px-6 flex items-center justify-between gap-8">
-          <button
-            type="button"
-            onClick={() => onNavigateTab('home')}
-            className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 rounded-lg"
-          >
-            <img
-              src="/app-logo.png"
-              alt=""
-              className="w-8 h-8 object-contain shrink-0"
-            />
-            <span>VidyaPath</span>
-          </button>
+        <div className="w-full max-w-6xl mx-auto h-16 px-4 lg:px-6 flex items-center justify-between gap-4 lg:gap-8">
+          <div className="flex items-center gap-2 shrink-0 min-w-0">
+            {canGoBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="Go back"
+                title="Go back"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 hover:text-slate-900 active:scale-[0.98] transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigateTab('home')}
+              className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 rounded-lg"
+            >
+              <img
+                src="/app-logo.png"
+                alt=""
+                className="w-8 h-8 object-contain shrink-0"
+              />
+              <span>VidyaPath</span>
+            </button>
+          </div>
 
-          <nav className="flex items-center gap-7" aria-label="Primary">
+          <nav className="flex items-center gap-4 lg:gap-7" aria-label="Primary">
             {navItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onNavigateTab(item.id)}
-                className={`text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer py-1 border-b-2 ${
+                className={`text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer py-1 border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 rounded-sm ${
                   item.active
                     ? 'text-[#1D4ED8] border-[#1D4ED8]'
                     : 'text-slate-600 border-transparent hover:text-slate-900'
