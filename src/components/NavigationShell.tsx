@@ -37,7 +37,8 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
     activeScreen === 'chat' ||
     activeScreen === 'solution' ||
     activeScreen === 'exam' ||
-    activeScreen === 'map_pointing';
+    activeScreen === 'map_pointing' ||
+    activeScreen === 'score';
 
   const navItems: Array<{
     id: 'home' | 'history' | 'profile' | 'admin';

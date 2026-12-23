@@ -20,6 +20,7 @@ import { MapPointingView } from './components/map/MapPointingView';
 import { NavigationShell } from './components/NavigationShell';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProfileView } from './components/ProfileView';
+import { ScoreView, VIDYA_POINTS_PER_EXAM } from './components/ScoreView';
 import { SolutionView } from './components/SolutionView';
 import { SubjectChatView } from './components/SubjectChatView';
 import { getEffectiveLanguageCode, getLanguageByCode } from './data/curriculum';
@@ -34,28 +35,34 @@ import { apiUrl } from './lib/api';
 import {
   createUserProfile,
   deleteStudyHistoryEntry,
+  deleteUserAvatar,
+  getUserAvatar,
   getUserProfile,
   listUserExamResults,
   listUserStudyHistory,
   logUserActivity,
   saveExamResult,
   saveStudyHistory,
+  saveUserAvatar,
   updateUserProfile,
 } from './lib/firestoreService';
 import { getAppStrings } from './lib/i18n';
 import { stopAllSpeech } from './lib/speech';
 import {
   clearLockedSubjectCombination,
+  clearStoredAvatar,
   clearStoredSession,
   loadLockedSubjectCombination,
   loadPreferredLanguage,
   loadSelectedSemester,
+  loadStoredAvatar,
   loadStoredProfile,
   loadSubjectCombination,
   saveGuestMode,
   saveLockedSubjectCombination,
   savePreferredLanguage,
   saveSelectedSemester,
+  saveStoredAvatar,
   saveStoredProfile,
   saveStoredSession,
   saveSubjectCombination,
@@ -101,6 +108,12 @@ function getPageTitle(route: RouteState, language: string): string {
         : t.subjects.takeExam;
     case 'map_pointing':
       return t.nav.maps;
+    case 'score':
+      return language === 'bn'
+        ? 'স্কোর ও বিদ্যা পয়েন্ট'
+        : language === 'hi'
+          ? 'स्कोर और विद्या पॉइंट्स'
+          : 'Score & Vidya Points';
     case 'history':
       return t.nav.history;
     case 'profile':
@@ -161,6 +174,10 @@ export default function App() {
   const [setupError, setSetupError] = useState<string | null>(null);
 
   const [profile, setProfile] = useState<UserProfile | null>(() => loadStoredProfile());
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(() => {
+    const p = loadStoredProfile();
+    return p ? loadStoredAvatar(p.uid) : null;
+  });
   const [language, setLanguage] = useState<string>(() => loadPreferredLanguage());
   const [routeStack, setRouteStack] = useState<RouteState[]>([INITIAL_ROUTE]);
   const [protectionToast, setProtectionToast] = useState<string | null>(null);
@@ -204,6 +221,7 @@ export default function App() {
       if (!user) {
         setNeedsProfileSetup(false);
         setProfile(null);
+        setAvatarUrl(null);
         setDoubts([]);
         setExams([]);
         setHistoryLoading(false);
@@ -223,6 +241,20 @@ export default function App() {
       if (cachedProfile) {
         setProfile(cachedProfile);
       }
+      setAvatarUrl(loadStoredAvatar(user.uid));
+      getUserAvatar(user.uid)
+        .then((remoteAvatar) => {
+          if (remoteAvatar) {
+            setAvatarUrl(remoteAvatar);
+            saveStoredAvatar(user.uid, remoteAvatar);
+          } else {
+            setAvatarUrl(null);
+            clearStoredAvatar(user.uid);
+          }
+        })
+        .catch(() => {
+          // Keep cached avatar if temporary network error
+        });
 
       try {
         const remoteProfile = await getUserProfile(user.uid);
@@ -266,6 +298,15 @@ export default function App() {
         if (cachedProfile) {
           setProfile(cachedProfile);
           setNeedsProfileSetup(false);
+          logUserActivity({
+            userId: user.uid,
+            userEmail: user.email || cachedProfile.email,
+            userNickname: cachedProfile.nickname,
+            action: 'app_open',
+            screen: 'home',
+            academicLevel: cachedProfile.academicLevel,
+            details: `Opened app (cached session · ${cachedProfile.academicLevel})`,
+          }).catch(() => {});
         } else {
           setNeedsProfileSetup(true);
         }
@@ -670,6 +711,51 @@ export default function App() {
     trackActivity,
   ]);
 
+  // Track when a student reopens/resumes the app or PWA from background
+  const hiddenAtRef = useRef<number | null>(null);
+  const lastLoginTouchRef = useRef<number>(0);
+  useEffect(() => {
+    if (!authReady || !fbUser || !profile || needsProfileSetup) return;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAtRef.current = Date.now();
+        return;
+      }
+      if (document.visibilityState === 'visible' && hiddenAtRef.current !== null) {
+        const awayMs = Date.now() - hiddenAtRef.current;
+        hiddenAtRef.current = null;
+        if (awayMs < 15_000) return;
+
+        const awaySec = Math.round(awayMs / 1000);
+        const awayLabel =
+          awaySec >= 3600
+            ? `${Math.floor(awaySec / 3600)}h ${Math.floor((awaySec % 3600) / 60)}m`
+            : awaySec >= 60
+              ? `${Math.floor(awaySec / 60)}m`
+              : `${awaySec}s`;
+
+        const screenNow = stackRef.current[stackRef.current.length - 1]?.screen || 'home';
+        if (screenNow !== 'admin') {
+          trackActivity('app_open', {
+            screen: screenNow,
+            academicLevel: profile.academicLevel,
+            details: `Returned to app after ${awayLabel}`,
+          });
+        }
+
+        if (Date.now() - lastLoginTouchRef.current >= 60_000) {
+          lastLoginTouchRef.current = Date.now();
+          const resumedAt = new Date().toISOString();
+          updateUserProfile(fbUser.uid, { loginTime: resumedAt }).catch(() => {});
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [authReady, fbUser, profile, needsProfileSetup, trackActivity]);
+
   const getEffectiveLockedCombo = useCallback(
     (level: AcademicLevel) => {
       if (!userKey) return null;
@@ -970,6 +1056,28 @@ export default function App() {
     });
   };
 
+  const handleSaveAvatar = async (photoDataUrl: string) => {
+    if (!fbUser) return;
+    await saveUserAvatar(fbUser.uid, photoDataUrl);
+    setAvatarUrl(photoDataUrl);
+    saveStoredAvatar(fbUser.uid, photoDataUrl);
+    trackActivity('update_profile', {
+      screen: 'profile',
+      details: 'Updated profile photo',
+    });
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!fbUser) return;
+    await deleteUserAvatar(fbUser.uid);
+    setAvatarUrl(null);
+    clearStoredAvatar(fbUser.uid);
+    trackActivity('update_profile', {
+      screen: 'profile',
+      details: 'Removed profile photo',
+    });
+  };
+
   const handleLogout = async () => {
     stopAllSpeech();
     if (fbUser && profile) {
@@ -983,10 +1091,13 @@ export default function App() {
         details: 'Signed out from app',
       }).catch(() => {});
     }
+    const prevUid = fbUser?.uid;
     await signOut(auth);
     clearStoredSession();
+    if (prevUid) clearStoredAvatar(prevUid);
     lastTrackedRouteRef.current = '';
     setProfile(null);
+    setAvatarUrl(null);
     setDoubts([]);
     setExams([]);
     setNeedsProfileSetup(false);
@@ -1076,10 +1187,14 @@ export default function App() {
         {currentRoute.screen === 'home' && (
           <HomeView
             profile={profile}
+            avatarUrl={avatarUrl}
             language={language}
+            vidyaPoints={exams.length * VIDYA_POINTS_PER_EXAM}
+            examCount={exams.length}
             onSelectLevel={handleSelectLevel}
             onOpenMyTrack={handleOpenMyTrack}
             onOpenHistory={() => resetToTab('history')}
+            onOpenScore={() => pushRoute({ screen: 'score' })}
           />
         )}
 
@@ -1338,6 +1453,19 @@ export default function App() {
           />
         )}
 
+        {currentRoute.screen === 'score' && (
+          <ScoreView
+            profile={profile}
+            avatarUrl={avatarUrl}
+            exams={exams}
+            doubts={doubts}
+            loading={historyLoading}
+            language={language}
+            onBack={goBack}
+            onOpenMyTrack={handleOpenMyTrack}
+          />
+        )}
+
         {currentRoute.screen === 'history' && (
           <HistoryView
             doubts={doubts}
@@ -1352,6 +1480,7 @@ export default function App() {
         {currentRoute.screen === 'profile' && (
           <ProfileView
             profile={profile}
+            avatarUrl={avatarUrl}
             language={language}
             lockedStreamForLevel={(lvl) => {
               const locked = getEffectiveLockedCombo(lvl);
@@ -1360,6 +1489,8 @@ export default function App() {
             onUnlockStream={(lvl) => {
               clearLockedSubjectCombination(userKey, lvl);
             }}
+            onSaveAvatar={handleSaveAvatar}
+            onRemoveAvatar={handleRemoveAvatar}
             onUpdateProfile={handleProfileUpdate}
             onLogout={handleLogout}
           />

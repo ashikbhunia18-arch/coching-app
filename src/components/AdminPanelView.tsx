@@ -28,6 +28,7 @@ import {
   adminDeleteUser,
   adminListAllExamResults,
   adminListAllStudyHistory,
+  adminListAllUserAvatars,
   adminListAllUsers,
   adminListRecentActivityLogs,
   adminListUserStudyHistory,
@@ -41,6 +42,7 @@ import {
   StudyHistoryEntry,
   UserProfile,
 } from '../types';
+import { UserAvatar } from './UserAvatar';
 
 type ActivityFilterGroup =
   | 'all'
@@ -299,6 +301,7 @@ function getActionMeta(action: ActivityAction): {
 export const AdminPanelView: React.FC = () => {
   const [tab, setTab] = useState<'activity' | 'users' | 'exams'>('activity');
   const [users, setUsers] = useState<UserProfile[]>([]);
+  const [avatars, setAvatars] = useState<Record<string, string>>({});
   const [exams, setExams] = useState<ExamResult[]>([]);
   const [allStudyHistory, setAllStudyHistory] = useState<StudyHistoryEntry[]>([]);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
@@ -327,25 +330,42 @@ export const AdminPanelView: React.FC = () => {
     setLoading(true);
     setError(null);
     setLogWarning(null);
+    const warnings: string[] = [];
     try {
-      const [allUsers, allExams, allHistory] = await Promise.all([
+      const [allUsers, allExams, allAvatars] = await Promise.all([
         adminListAllUsers(),
         adminListAllExamResults(500),
-        adminListAllStudyHistory(500).catch(() => [] as StudyHistoryEntry[]),
+        adminListAllUserAvatars(300).catch(() => ({} as Record<string, string>)),
       ]);
       setUsers(allUsers);
       setExams(allExams);
-      setAllStudyHistory(allHistory);
+      setAvatars(allAvatars);
+
+      try {
+        const allHistory = await adminListAllStudyHistory(500);
+        setAllStudyHistory(allHistory);
+      } catch (histErr) {
+        setAllStudyHistory([]);
+        warnings.push(
+          histErr instanceof Error
+            ? `Saved questions could not load: ${histErr.message}`
+            : 'Saved questions could not load.',
+        );
+      }
 
       try {
         const recentLogs = await adminListRecentActivityLogs(500);
         setLogs(recentLogs);
       } catch (logErr) {
-        setLogWarning(
+        warnings.push(
           logErr instanceof Error
-            ? `Live activity stream unavailable (${logErr.message}). Showing full historical records from login date, questions, and exams.`
-            : 'Live activity stream unavailable. Showing full historical records from login date, questions, and exams.',
+            ? `Live activity stream unavailable: ${logErr.message}`
+            : 'Live activity stream unavailable.',
         );
+      }
+
+      if (warnings.length > 0) {
+        setLogWarning(warnings.join(' · '));
       }
     } catch (err) {
       setError(
@@ -368,10 +388,17 @@ export const AdminPanelView: React.FC = () => {
       (liveLogs) => {
         setLogs(liveLogs);
         setStreamLive(true);
-        setLogWarning(null);
+        setLogWarning((prev) =>
+          prev && prev.includes('Live activity stream') ? null : prev,
+        );
       },
-      () => {
+      (err) => {
         setStreamLive(false);
+        setLogWarning(
+          err instanceof Error
+            ? `Live activity stream unavailable: ${err.message}`
+            : 'Live activity stream unavailable.',
+        );
       },
       500,
     );
@@ -879,6 +906,32 @@ export const AdminPanelView: React.FC = () => {
       {/* TAB 1: FULL DAY-1 -> NOW GROUPED TIMELINE */}
       {!loading && !error && tab === 'activity' && (
         <div className="space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+              <span>
+                Users: <strong className="text-slate-900">{users.length}</strong>
+              </span>
+              <span>
+                Live events: <strong className="text-slate-900">{logs.length}</strong>
+              </span>
+              <span>
+                Saved questions: <strong className="text-slate-900">{allStudyHistory.length}</strong>
+              </span>
+              <span>
+                Exams: <strong className="text-slate-900">{exams.length}</strong>
+              </span>
+            </div>
+            <span className="font-mono text-[11px] text-slate-500">
+              Admin: {ADMIN_EMAIL}
+            </span>
+          </div>
+
+          {logs.length === 0 && (
+            <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-xs text-blue-900">
+              No live activity events saved yet. Students&apos; first login, questions, and exams from earlier days are shown below — and live tracking (app open, screens, video/voice, maps, resume, logout) starts appearing as soon as users open the updated app.
+            </div>
+          )}
+
           {groupedTimeline.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-2xl py-12 px-6 text-center">
               <Activity className="w-8 h-8 text-slate-300 mx-auto" />
@@ -980,12 +1033,152 @@ export const AdminPanelView: React.FC = () => {
 
       {/* TAB 2: USERS DIRECTORY WITH FIRST JOINED, LAST ACTIVE & VIEW LOG */}
       {!loading && !error && tab === 'users' && (
-        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[1060px]">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
-                  <th className="py-3.5 px-4">Student</th>
+        <>
+          {/* Mobile card layout so timestamps & last activity are readable without horizontal scroll */}
+          <div className="md:hidden space-y-3">
+            {filteredUsers.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl py-10 px-4 text-center text-sm text-slate-500">
+                No matching users found.
+              </div>
+            ) : (
+              filteredUsers.map((u) => {
+                const isSelfAdmin = u.email === ADMIN_EMAIL;
+                const isConfirming = confirmingUid === u.uid;
+                const isDeleting = deletingUid === u.uid;
+                const latest = latestItemByUser.get(u.uid);
+                const lastActiveIso = latest?.createdAtIso || u.loginTime;
+                const online = isRecentlyOnline(lastActiveIso);
+
+                return (
+                  <div
+                    key={`m_${u.uid}`}
+                    className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <div className="relative shrink-0">
+                          <UserAvatar
+                            src={avatars[u.uid]}
+                            name={u.nickname}
+                            email={u.email}
+                            sizeClass="w-10 h-10"
+                            textClass="text-xs"
+                          />
+                          <span
+                            className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${
+                              online ? 'bg-emerald-500' : 'bg-slate-300'
+                            }`}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-900 truncate">{u.nickname}</p>
+                          <p className="text-xs font-mono text-slate-500 truncate">{u.email}</p>
+                          <p className="text-xs text-slate-600 mt-0.5">
+                            {u.academicLevel}
+                            {u.stream && u.stream !== 'None' ? ` · ${u.stream}` : ''} · {u.schoolName}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-1.5 text-xs bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">Joined (Day 1):</span>
+                        <span className="font-medium text-slate-800 tabular-nums">
+                          {formatDateTimeShort(u.createdAtIso || u.loginTime)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">Last Active:</span>
+                        <span className="font-medium text-emerald-700 tabular-nums">
+                          {formatRelative(lastActiveIso)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 text-right tabular-nums">
+                        {formatFullDateTime(lastActiveIso)}
+                      </div>
+                    </div>
+
+                    {latest && (
+                      <div className="text-xs text-slate-700">
+                        <span className="font-semibold text-slate-900">
+                          {latest.source === 'signup'
+                            ? 'First Joined'
+                            : getActionMeta(latest.action).label}
+                        </span>
+                        {' · '}
+                        {getScreenDisplayName(latest.screen)}
+                        {latest.details && (
+                          <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
+                            {latest.details}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openStudentInspector(u)}
+                        className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-[#1D4ED8] text-xs font-semibold cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Full History</span>
+                      </button>
+
+                      {isSelfAdmin ? (
+                        <span className="text-xs font-medium text-slate-400 px-2">Admin</span>
+                      ) : isConfirming ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => setConfirmingUid(null)}
+                            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => handleRemoveUser(u)}
+                            className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                          >
+                            {isDeleting ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                            <span>{isDeleting ? 'Removing...' : 'Confirm'}</span>
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmingUid(u.uid);
+                            setNotice(null);
+                          }}
+                          className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop table layout */}
+          <div className="hidden md:block bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse min-w-[1060px]">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
+                    <th className="py-3.5 px-4">Student</th>
                   <th className="py-3.5 px-4">Class / Stream</th>
                   <th className="py-3.5 px-4">First Login / Joined</th>
                   <th className="py-3.5 px-4">Last Active / Login</th>
@@ -1012,13 +1205,22 @@ export const AdminPanelView: React.FC = () => {
                     return (
                       <tr key={u.uid} className="hover:bg-slate-50/50">
                         <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${
-                                online ? 'bg-emerald-500' : 'bg-slate-300'
-                              }`}
-                              title={online ? 'Online recently' : 'Offline'}
-                            />
+                          <div className="flex items-center gap-2.5">
+                            <div className="relative shrink-0">
+                              <UserAvatar
+                                src={avatars[u.uid]}
+                                name={u.nickname}
+                                email={u.email}
+                                sizeClass="w-9 h-9"
+                                textClass="text-xs"
+                              />
+                              <span
+                                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${
+                                  online ? 'bg-emerald-500' : 'bg-slate-300'
+                                }`}
+                                title={online ? 'Online recently' : 'Offline'}
+                              />
+                            </div>
                             <div>
                               <div className="font-medium text-slate-900">{u.nickname}</div>
                               <div className="text-xs font-mono text-slate-500">{u.email}</div>
@@ -1124,7 +1326,8 @@ export const AdminPanelView: React.FC = () => {
               </tbody>
             </table>
           </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* TAB 3: EXAM RESULTS */}
@@ -1205,11 +1408,22 @@ export const AdminPanelView: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-5 border-b border-slate-200 flex items-start justify-between gap-3 bg-slate-50/70">
-              <div className="min-w-0">
-                <h2 className="font-display text-xl font-bold text-slate-900 truncate">
-                  {inspectUser.nickname}
-                </h2>
-                <p className="text-xs font-mono text-slate-500 truncate">{inspectUser.email}</p>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-3 min-w-0">
+                  <UserAvatar
+                    src={avatars[inspectUser.uid]}
+                    name={inspectUser.nickname}
+                    email={inspectUser.email}
+                    sizeClass="w-11 h-11"
+                    textClass="text-sm"
+                  />
+                  <div className="min-w-0">
+                    <h2 className="font-display text-xl font-bold text-slate-900 truncate">
+                      {inspectUser.nickname}
+                    </h2>
+                    <p className="text-xs font-mono text-slate-500 truncate">{inspectUser.email}</p>
+                  </div>
+                </div>
                 <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-600">
                   <div className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
                     <span className="font-semibold text-slate-500">First Login: </span>
@@ -1289,15 +1503,15 @@ export const AdminPanelView: React.FC = () => {
                               key={item.id}
                               className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60"
                             >
-                              <div className="flex items-start justify-between gap-2">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
                                 <span
                                   className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${meta.badgeClass}`}
                                 >
                                   <Icon className="w-3 h-3" />
                                   {item.source === 'signup' ? 'First Joined (Day 1)' : meta.label}
                                 </span>
-                                <span className="inline-flex items-center gap-1 text-[11px] text-slate-600 font-medium tabular-nums whitespace-nowrap">
-                                  <Clock className="w-3 h-3" />
+                                <span className="inline-flex items-center gap-1 text-[11px] text-slate-600 font-medium tabular-nums">
+                                  <Clock className="w-3 h-3 shrink-0" />
                                   {formatFullDateTime(item.createdAtIso)}
                                 </span>
                               </div>

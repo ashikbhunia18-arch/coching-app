@@ -1,14 +1,19 @@
-import React, { useState } from 'react';
-import { CheckCircle2, Loader2, LogOut, Unlock } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Camera, CheckCircle2, Loader2, LogOut, Trash2, Unlock } from 'lucide-react';
 import { ACADEMIC_LEVELS, LANGUAGES, STREAMS } from '../data/curriculum';
+import { compressImageToAvatarDataUrl } from '../lib/avatar';
 import { getAppStrings } from '../lib/i18n';
 import { AcademicLevel, StreamType, UserProfile } from '../types';
+import { UserAvatar } from './UserAvatar';
 
 interface ProfileViewProps {
   profile: UserProfile;
+  avatarUrl?: string | null;
   language?: string;
   lockedStreamForLevel?: (level: AcademicLevel) => StreamType | null;
   onUnlockStream?: (level: AcademicLevel) => void;
+  onSaveAvatar?: (photoDataUrl: string) => Promise<void>;
+  onRemoveAvatar?: () => Promise<void>;
   onUpdateProfile: (patch: {
     nickname: string;
     age: number;
@@ -22,9 +27,12 @@ interface ProfileViewProps {
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   profile,
+  avatarUrl,
   language,
   lockedStreamForLevel,
   onUnlockStream,
+  onSaveAvatar,
+  onRemoveAvatar,
   onUpdateProfile,
   onLogout,
 }) => {
@@ -36,16 +44,69 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     profile.stream === 'None' ? 'Pure Science' : profile.stream,
   );
   const [preferredLanguage, setPreferredLanguage] = useState(profile.preferredLanguage);
-  const t = getAppStrings(language || preferredLanguage).profile;
+  const activeLang = language || preferredLanguage;
+  const t = getAppStrings(activeLang).profile;
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarNotice, setAvatarNotice] = useState<string | null>(null);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
   const [unlockedLevels, setUnlockedLevels] = useState<Record<string, boolean>>({});
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const needsStream = academicLevel === 'Class 11' || academicLevel === 'Class 12';
   const rawLockedStream = needsStream && lockedStreamForLevel ? lockedStreamForLevel(academicLevel) : null;
   const lockedStream = unlockedLevels[academicLevel] ? null : rawLockedStream;
   const effectiveStream: StreamType = lockedStream || (needsStream ? stream : 'None');
+
+  const isBn = activeLang === 'bn';
+
+  const handlePhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onSaveAvatar) return;
+
+    setAvatarBusy(true);
+    setAvatarError(null);
+    setAvatarNotice(null);
+    try {
+      const dataUrl = await compressImageToAvatarDataUrl(file);
+      await onSaveAvatar(dataUrl);
+      setAvatarNotice(isBn ? 'প্রোফাইল ছবি সেভ হয়েছে' : 'Profile photo updated');
+    } catch (err) {
+      setAvatarError(
+        err instanceof Error
+          ? err.message
+          : isBn
+            ? 'ছবিটি আপলোড করা যায়নি।'
+            : 'Could not upload profile photo.',
+      );
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    if (!onRemoveAvatar) return;
+    setAvatarBusy(true);
+    setAvatarError(null);
+    setAvatarNotice(null);
+    try {
+      await onRemoveAvatar();
+      setAvatarNotice(isBn ? 'প্রোফাইল ছবি মুছে ফেলা হয়েছে' : 'Profile photo removed');
+    } catch (err) {
+      setAvatarError(
+        err instanceof Error
+          ? err.message
+          : isBn
+            ? 'ছবিটি মুছে ফেলা যায়নি।'
+            : 'Could not remove profile photo.',
+      );
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,11 +148,98 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       </div>
 
       <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8">
-        <div className="pb-5 mb-6 border-b border-slate-100">
-          <p className="text-xs font-medium text-slate-500">{t.signedInGoogle}</p>
-          <p className="mt-1 text-base font-semibold text-slate-900 break-all">
-            {profile.email}
-          </p>
+        <div className="pb-6 mb-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center gap-5">
+          <div className="relative self-start">
+            <UserAvatar
+              src={avatarUrl}
+              name={nickname || profile.nickname}
+              email={profile.email}
+              sizeClass="w-20 h-20 sm:w-22 sm:h-22"
+              textClass="text-2xl"
+              className="ring-2 ring-slate-100"
+            />
+            {onSaveAvatar && (
+              <button
+                type="button"
+                disabled={avatarBusy}
+                onClick={() => fileInputRef.current?.click()}
+                aria-label={isBn ? 'প্রোফাইল ছবি পরিবর্তন করো' : 'Change profile photo'}
+                className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-[#1D4ED8] text-white border-2 border-white flex items-center justify-center shadow-sm hover:bg-[#1E40AF] transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {avatarBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/*"
+              onChange={handlePhotoSelected}
+              className="hidden"
+            />
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-slate-500">{t.signedInGoogle}</p>
+            <p className="mt-0.5 text-base font-semibold text-slate-900 break-all">
+              {profile.email}
+            </p>
+
+            {onSaveAvatar && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={avatarBusy}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-800 hover:bg-slate-200 transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>
+                    {avatarUrl
+                      ? isBn
+                        ? 'ছবি পরিবর্তন'
+                        : 'Change Photo'
+                      : isBn
+                        ? 'ছবি যোগ করো'
+                        : 'Upload Photo'}
+                  </span>
+                </button>
+
+                {avatarUrl && onRemoveAvatar && (
+                  <button
+                    type="button"
+                    disabled={avatarBusy}
+                    onClick={handleRemovePhoto}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 bg-red-50 text-xs font-semibold text-red-700 hover:bg-red-100 transition-colors disabled:opacity-60 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{isBn ? 'মুছে ফেলো' : 'Remove'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            <p className="mt-2 text-[11px] text-slate-500">
+              {isBn
+                ? 'JPG, PNG বা WebP — স্বয়ংক্রিয়ভাবে ক্রপ ও ছোট করে সেভ হবে।'
+                : 'JPG, PNG, or WebP — auto-cropped and resized to save cleanly.'}
+            </p>
+
+            {avatarNotice && (
+              <p className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{avatarNotice}</span>
+              </p>
+            )}
+            {avatarError && (
+              <p role="alert" className="mt-1.5 text-xs font-medium text-red-700">
+                {avatarError}
+              </p>
+            )}
+          </div>
         </div>
 
         <form onSubmit={handleSave} className="space-y-5">

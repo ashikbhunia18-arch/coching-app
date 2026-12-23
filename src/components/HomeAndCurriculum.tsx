@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, Check, FileCheck2, Lock, Map, Unlock } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Check, FileCheck2, Lock, Map, Trophy, Unlock } from 'lucide-react';
 import {
   getDefaultCombinationForStream,
   getSubjectsFor,
@@ -17,22 +17,33 @@ import {
   getLocalizedSubjectSubtitle,
 } from '../lib/i18n';
 import { AcademicLevel, StreamType, UserProfile } from '../types';
+import { UserAvatar } from './UserAvatar';
 
 interface HomeViewProps {
   profile: UserProfile;
+  avatarUrl?: string | null;
   language?: string;
+  vidyaPoints?: number;
+  examCount?: number;
   onSelectLevel: (level: AcademicLevel) => void;
   onOpenMyTrack: () => void;
   onOpenHistory: () => void;
+  onOpenScore?: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
   profile,
+  avatarUrl,
   language = 'en',
+  vidyaPoints = 0,
+  examCount = 0,
   onSelectLevel,
   onOpenMyTrack,
   onOpenHistory,
+  onOpenScore,
 }) => {
+  const isBn = language === 'bn';
+  const isHi = language === 'hi';
   const t = getAppStrings(language);
   const [schoolClass, setSchoolClass] = useState<AcademicLevel>(
     SCHOOL_CLASS_5_10.includes(profile.academicLevel) ? profile.academicLevel : 'Class 10',
@@ -49,13 +60,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col justify-between">
           <div>
-            <p className="text-sm font-medium text-slate-500">
-              {trackLabel} · {profile.schoolName}
-            </p>
-            <h1 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900">
-              {t.home.welcome(profile.nickname)}
-            </h1>
-            <p className="mt-3 text-base text-slate-600 leading-relaxed max-w-xl">
+            <div className="flex items-center gap-3.5">
+              <UserAvatar
+                src={avatarUrl}
+                name={profile.nickname}
+                email={profile.email}
+                sizeClass="w-12 h-12 sm:w-14 sm:h-14"
+                textClass="text-lg"
+              />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-slate-500 truncate">
+                  {trackLabel} · {profile.schoolName}
+                </p>
+                <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-900">
+                  {t.home.welcome(profile.nickname)}
+                </h1>
+              </div>
+            </div>
+            <p className="mt-4 text-base text-slate-600 leading-relaxed max-w-xl">
               {t.home.heroDesc}
             </p>
           </div>
@@ -69,6 +91,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <span>{t.home.openTrack(profile.academicLevel)}</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
+            {onOpenScore && (
+              <button
+                type="button"
+                onClick={onOpenScore}
+                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm font-semibold hover:bg-amber-100 transition-colors whitespace-nowrap cursor-pointer tabular-nums"
+              >
+                <Trophy className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                <span>{isBn ? 'স্কোর' : isHi ? 'स्कोर' : 'Score'}</span>
+                <span className="text-xs font-bold text-amber-800 bg-white/80 px-2 py-0.5 rounded-md border border-amber-200">
+                  {vidyaPoints} VP
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenHistory}
@@ -88,6 +123,55 @@ export const HomeView: React.FC<HomeViewProps> = ({
           />
         </div>
       </section>
+
+      {/* Vidya Points Score Option Card */}
+      {onOpenScore && (
+        <section>
+          <button
+            type="button"
+            onClick={onOpenScore}
+            className="w-full text-left bg-white border border-amber-200 hover:border-amber-300 hover:bg-amber-50/40 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors cursor-pointer"
+          >
+            <div className="flex items-start sm:items-center gap-4 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
+                <Trophy className="w-6 h-6" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-amber-700">
+                  {isBn
+                    ? 'প্রতি পরীক্ষায় +১০ বিদ্যা পয়েন্ট'
+                    : isHi
+                      ? 'हर परीक्षा पर +10 विद्या पॉइंट्स'
+                      : '+10 Vidya Points per completed exam'}
+                </p>
+                <h2 className="mt-0.5 font-display text-lg sm:text-xl font-bold text-slate-900">
+                  {isBn ? 'স্কোর ও বিদ্যা পয়েন্ট' : isHi ? 'स्कोर और विद्या पॉइंट्स' : 'Score & Vidya Points'}
+                </h2>
+                <p className="mt-0.5 text-sm text-slate-600">
+                  {isBn
+                    ? `তুমি মোট ${examCount}টি পরীক্ষা দিয়েছ এবং ${vidyaPoints} বিদ্যা পয়েন্ট অর্জন করেছ।`
+                    : isHi
+                      ? `आपने ${examCount} परीक्षाएँ पूरी की हैं और ${vidyaPoints} विद्या पॉइंट्स अर्जित किए हैं।`
+                      : `You have completed ${examCount} exam${examCount === 1 ? '' : 's'} and earned ${vidyaPoints} Vidya Points.`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+              <div className="sm:text-right tabular-nums">
+                <span className="font-display text-2xl sm:text-3xl font-bold text-amber-700">
+                  {vidyaPoints}
+                </span>
+                <span className="ml-1 text-xs font-bold text-amber-800">VP</span>
+              </div>
+              <span className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 text-white text-xs sm:text-sm font-semibold">
+                <span>{isBn ? 'দেখো' : isHi ? 'देखें' : 'View Score'}</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </span>
+            </div>
+          </button>
+        </section>
+      )}
 
       {/* Curriculum Tracks */}
       <section>

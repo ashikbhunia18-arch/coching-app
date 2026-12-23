@@ -115,6 +115,7 @@ export type AppScreen =
   | 'solution'
   | 'exam'
   | 'map_pointing'
+  | 'score'
   | 'history'
   | 'profile'
   | 'admin';

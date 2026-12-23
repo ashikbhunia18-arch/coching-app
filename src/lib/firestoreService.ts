@@ -146,6 +146,76 @@ export async function updateUserProfile(
   }
 }
 
+const AVATAR_DATA_URL_REGEX = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export async function getUserAvatar(uid: string): Promise<string | null> {
+  const cleanUid = uid.trim();
+  if (!cleanUid) return null;
+  const path = `userAvatars/${cleanUid}`;
+  try {
+    const snap = await getDoc(doc(db, 'userAvatars', cleanUid));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return typeof data.photoDataUrl === 'string' && AVATAR_DATA_URL_REGEX.test(data.photoDataUrl)
+      ? data.photoDataUrl
+      : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveUserAvatar(uid: string, photoDataUrl: string): Promise<void> {
+  const cleanUid = uid.trim();
+  if (!cleanUid) throw new Error('Invalid user ID.');
+  if (
+    typeof photoDataUrl !== 'string' ||
+    photoDataUrl.length < 20 ||
+    photoDataUrl.length > 60000 ||
+    !AVATAR_DATA_URL_REGEX.test(photoDataUrl)
+  ) {
+    throw new Error('Invalid or oversized profile photo.');
+  }
+  const path = `userAvatars/${cleanUid}`;
+  try {
+    await setDoc(doc(db, 'userAvatars', cleanUid), {
+      uid: cleanUid,
+      photoDataUrl,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteUserAvatar(uid: string): Promise<void> {
+  const cleanUid = uid.trim();
+  if (!cleanUid) return;
+  const path = `userAvatars/${cleanUid}`;
+  try {
+    await deleteDoc(doc(db, 'userAvatars', cleanUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function adminListAllUserAvatars(maxCount = 300): Promise<Record<string, string>> {
+  const path = 'userAvatars';
+  try {
+    const q = query(collection(db, 'userAvatars'), limit(Math.min(maxCount, 300)));
+    const snap = await getDocs(q);
+    const map: Record<string, string> = {};
+    for (const d of snap.docs) {
+      const data = d.data();
+      if (typeof data.photoDataUrl === 'string' && data.photoDataUrl) {
+        map[String(data.uid || d.id)] = data.photoDataUrl;
+      }
+    }
+    return map;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
 export async function saveStudyHistory(input: {
   userId: string;
   subject: string;
@@ -468,6 +538,12 @@ export async function adminDeleteUser(uid: string): Promise<{
   }
 
   try {
+    await deleteDoc(doc(db, 'userAvatars', cleanUid));
+  } catch {
+    // Non-fatal if user had no avatar doc
+  }
+
+  try {
     await deleteDoc(doc(db, 'users', cleanUid));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `users/${cleanUid}`);
@@ -535,8 +611,9 @@ export async function logUserActivity(input: {
 
   try {
     await setDoc(doc(db, 'activityLogs', id), payload);
-  } catch {
-    // Activity tracking must never block or disrupt student UX
+  } catch (err) {
+    // Never block student UX, but surface failures for diagnostics
+    console.warn('[VidyaPath] Failed to log activity:', err);
   }
 }
 
@@ -591,8 +668,14 @@ export function adminSubscribeActivityLogs(
               .sort((a, b) => (b.createdAtIso || '').localeCompare(a.createdAtIso || '')),
           );
         })
-        .catch(() => {
-          onError?.(err instanceof Error ? err : new Error('Unable to stream activity logs.'));
+        .catch((fallbackErr) => {
+          const message =
+            fallbackErr instanceof Error
+              ? fallbackErr.message
+              : err instanceof Error
+                ? err.message
+                : 'Unable to stream activity logs.';
+          onError?.(new Error(message));
         });
     },
   );

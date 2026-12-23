@@ -82,6 +82,17 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isValidUserAvatar(data) {
+      return data.keys().hasAll(['uid', 'photoDataUrl', 'updatedAt'])
+      && data.keys().hasOnly(['uid', 'photoDataUrl', 'updatedAt'])
+      && isValidId(data.uid)
+      && data.photoDataUrl is string
+      && data.photoDataUrl.size() >= 20
+      && data.photoDataUrl.size() <= 60000
+      && data.photoDataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+      && data.updatedAt is timestamp;
+    }
+
     function isValidStudyHistoryEntry(data) {
       return data.keys().hasAll([
         'id', 'userId', 'subject', 'academicLevel', 'stream',
@@ -190,6 +201,29 @@ service cloud.firestore {
         );
 
       allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---- Collection: userAvatars/{userId} (Compressed profile photo stored separately) ----
+    match /userAvatars/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedEmail()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAvatar(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedEmail()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAvatar(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['photoDataUrl', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
     // ---- Collection: studyHistory/{entryId} ----

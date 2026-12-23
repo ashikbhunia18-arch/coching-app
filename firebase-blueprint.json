@@ -317,6 +317,29 @@
         "device",
         "createdAt"
       ]
+    },
+    "UserAvatar": {
+      "title": "User Avatar",
+      "description": "Compressed square student profile picture stored separately from the frequently updated UserProfile document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "photoDataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 60000,
+          "pattern": "^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "photoDataUrl", "updatedAt"]
     }
   },
   "firestore": {
@@ -343,6 +366,12 @@
         "$ref": "#/entities/ActivityLog"
       },
       "description": "Immutable student activity logs readable strictly by the verified admin account."
+    },
+    "/userAvatars/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserAvatar"
+      },
+      "description": "Student profile avatar stored separately so profile metadata stays compact."
     }
   }
 }

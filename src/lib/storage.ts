@@ -60,6 +60,37 @@ export function loadStoredProfile(uid?: string): UserProfile | null {
   }
 }
 
+function avatarKey(uid: string): string {
+  return `vidyapath_avatar_v1_${uid}`;
+}
+
+export function saveStoredAvatar(uid: string, photoDataUrl: string): void {
+  if (!uid) return;
+  try {
+    localStorage.setItem(avatarKey(uid), photoDataUrl);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadStoredAvatar(uid?: string): string | null {
+  if (!uid) return null;
+  try {
+    return localStorage.getItem(avatarKey(uid));
+  } catch {
+    return null;
+  }
+}
+
+export function clearStoredAvatar(uid?: string): void {
+  if (!uid) return;
+  try {
+    localStorage.removeItem(avatarKey(uid));
+  } catch {
+    // Ignore
+  }
+}
+
 export function savePreferredLanguage(code: string): void {
   try {
     localStorage.setItem(KEYS.language, code);
