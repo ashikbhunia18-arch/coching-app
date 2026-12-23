@@ -15,7 +15,11 @@ import {
   Users,
 } from 'lucide-react';
 import { getLocalizedSubjectName } from '../data/subjectUiText';
-import { adminSyncAllUsersToLeaderboard, subscribeLeaderboard } from '../lib/firestoreService';
+import {
+  adminSyncAllUsersToLeaderboard,
+  listLeaderboardAvatars,
+  subscribeLeaderboard,
+} from '../lib/firestoreService';
 import { ExamResult, LeaderboardEntry, StudyHistoryEntry, UserProfile } from '../types';
 import { UserAvatar } from './UserAvatar';
 
@@ -129,6 +133,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   const [boardError, setBoardError] = useState<string | null>(null);
   const [syncingAll, setSyncingAll] = useState(false);
   const [syncNote, setSyncNote] = useState<string | null>(null);
+  const [avatarMap, setAvatarMap] = useState<Record<string, string>>({});
   const autoSyncedRef = useRef(false);
 
   const isBn = language === 'bn';
@@ -164,13 +169,32 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     return () => unsubscribe();
   }, []);
 
+  // Load everyone's non-PII profile photo once for the leaderboard
+  useEffect(() => {
+    let active = true;
+    listLeaderboardAvatars(200)
+      .then((map) => {
+        if (active) setAvatarMap(map);
+      })
+      .catch(() => {
+        // Keep graceful initials fallback
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const runAdminSync = useCallback(
     async (manual: boolean) => {
       if (!isAdmin) return;
       setSyncingAll(true);
       if (manual) setSyncNote(null);
       try {
-        const res = await adminSyncAllUsersToLeaderboard();
+        const [res, freshAvatars] = await Promise.all([
+          adminSyncAllUsersToLeaderboard(),
+          listLeaderboardAvatars(200),
+        ]);
+        setAvatarMap(freshAvatars);
         if (manual || res.synced > 0) {
           const msg = isBn
             ? `${res.totalUsers} জন শিক্ষার্থীর মধ্যে ${res.synced} জন আপডেট হয়েছে।`
@@ -486,7 +510,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                       <span>#{rank}</span>
                     </span>
                     <UserAvatar
-                      src={isMe ? avatarUrl : null}
+                      src={isMe ? (avatarUrl || avatarMap[entry.uid] || null) : (avatarMap[entry.uid] || null)}
                       name={entry.nickname}
                       sizeClass={rank === 1 ? 'w-12 h-12' : 'w-10 h-10'}
                       textClass="text-sm"
@@ -593,7 +617,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                         </span>
 
                         <UserAvatar
-                          src={isMe ? avatarUrl : null}
+                          src={isMe ? (avatarUrl || avatarMap[entry.uid] || null) : (avatarMap[entry.uid] || null)}
                           name={entry.nickname}
                           sizeClass="w-9 h-9"
                           textClass="text-xs"

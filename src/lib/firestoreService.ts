@@ -217,6 +217,25 @@ export async function adminListAllUserAvatars(maxCount = 300): Promise<Record<st
   }
 }
 
+export async function listLeaderboardAvatars(maxCount = 200): Promise<Record<string, string>> {
+  const safeLimit = Math.min(Math.max(1, maxCount), 200);
+  try {
+    const q = query(collection(db, 'userAvatars'), limit(safeLimit));
+    const snap = await getDocs(q);
+    const map: Record<string, string> = {};
+    for (const d of snap.docs) {
+      const data = d.data();
+      if (typeof data.photoDataUrl === 'string' && AVATAR_DATA_URL_REGEX.test(data.photoDataUrl)) {
+        map[String(data.uid || d.id)] = data.photoDataUrl;
+      }
+    }
+    return map;
+  } catch (error) {
+    console.warn('[VidyaPath] Leaderboard avatars fetch failed:', error);
+    return {};
+  }
+}
+
 function mapLeaderboardDoc(d: { id: string; data: () => Record<string, unknown> }): LeaderboardEntry {
   const data = d.data();
   const examCount = Math.max(0, Math.round(Number(data.examCount || 0)));

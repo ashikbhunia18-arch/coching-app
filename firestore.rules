@@ -223,10 +223,10 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(userId);
     }
 
-    // ---- Collection: userAvatars/{userId} (Compressed profile photo stored separately) ----
+    // ---- Collection: userAvatars/{userId} (Non-PII compressed profile photo readable by signed-in students for the leaderboard) ----
     match /userAvatars/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
 
       allow create: if isVerifiedEmail()
         && isValidId(userId)

@@ -430,7 +430,7 @@
       "schema": {
         "$ref": "#/entities/UserAvatar"
       },
-      "description": "Student profile avatar stored separately so profile metadata stays compact."
+      "description": "Non-PII student profile avatars stored separately; readable by signed-in students for leaderboard display, writable only by the owner."
     },
     "/leaderboard/{userId}": {
       "schema": {
