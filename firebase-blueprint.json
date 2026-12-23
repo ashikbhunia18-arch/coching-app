@@ -340,6 +340,65 @@
         }
       },
       "required": ["uid", "photoDataUrl", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "Leaderboard Entry",
+      "description": "Public non-PII student ranking entry displaying name, class, stream, exam count, Vidya Points (10 per exam), and average exam score.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "academicLevel": {
+          "type": "string",
+          "enum": [
+            "Class 5",
+            "Class 6",
+            "Class 7",
+            "Class 8",
+            "Class 9",
+            "Class 10",
+            "Class 11",
+            "Class 12",
+            "JEE",
+            "NEET"
+          ]
+        },
+        "stream": {
+          "type": "string",
+          "enum": ["None", "Arts", "Pure Science", "Bio Science", "Commerce"]
+        },
+        "examCount": {
+          "type": "integer"
+        },
+        "vidyaPoints": {
+          "type": "integer"
+        },
+        "avgPercentage": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "nickname",
+        "academicLevel",
+        "stream",
+        "examCount",
+        "vidyaPoints",
+        "avgPercentage",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -372,6 +431,12 @@
         "$ref": "#/entities/UserAvatar"
       },
       "description": "Student profile avatar stored separately so profile metadata stays compact."
+    },
+    "/leaderboard/{userId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Non-PII public leaderboard readable by all signed-in students."
     }
   }
 }

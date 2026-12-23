@@ -93,6 +93,26 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+        'uid', 'nickname', 'academicLevel', 'stream',
+        'examCount', 'vidyaPoints', 'avgPercentage', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'nickname', 'academicLevel', 'stream',
+        'examCount', 'vidyaPoints', 'avgPercentage', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 60
+      && isValidAcademicLevel(data.academicLevel)
+      && isValidStream(data.stream)
+      && data.examCount is int && data.examCount >= 0 && data.examCount <= 10000
+      && data.vidyaPoints is int && data.vidyaPoints >= 0 && data.vidyaPoints <= 100000
+      && data.vidyaPoints == data.examCount * 10
+      && data.avgPercentage is int && data.avgPercentage >= 0 && data.avgPercentage <= 100
+      && data.updatedAt is timestamp;
+    }
+
     function isValidStudyHistoryEntry(data) {
       return data.keys().hasAll([
         'id', 'userId', 'subject', 'academicLevel', 'stream',
@@ -222,6 +242,32 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['photoDataUrl', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // ---- Collection: leaderboard/{userId} (Non-PII public rankings readable by signed-in students) ----
+    match /leaderboard/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+
+      allow create: if isVerifiedEmail()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedEmail()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nickname', 'academicLevel', 'stream', 'examCount',
+          'vidyaPoints', 'avgPercentage', 'updatedAt'
+        ]);
 
       allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
     }

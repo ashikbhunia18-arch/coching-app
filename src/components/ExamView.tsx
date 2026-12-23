@@ -4,8 +4,10 @@ import {
   CheckCircle2,
   Loader2,
   RefreshCw,
+  Trophy,
   XCircle,
 } from 'lucide-react';
+import { PointsRewardModal } from './PointsRewardModal';
 import { getEffectiveLanguageCode, getLanguageByCode } from '../data/curriculum';
 import { getLocalizedSubjectName } from '../data/subjectUiText';
 import {
@@ -35,6 +37,7 @@ interface ExamViewProps {
   language: string;
   onBack: () => void;
   onSemesterChange?: (semester: string) => void;
+  onOpenScore?: () => void;
   onSaveResult: (result: Omit<ExamResult, 'id' | 'createdAt' | 'createdAtIso'>) => Promise<void>;
 }
 
@@ -47,6 +50,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
   language,
   onBack,
   onSemesterChange,
+  onOpenScore,
   onSaveResult,
 }) => {
   const effectiveLangCode = getEffectiveLanguageCode(subject, language);
@@ -85,6 +89,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
     items: ExamItemReview[];
   } | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [showRewardModal, setShowRewardModal] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const generateExam = useCallback(async () => {
@@ -96,6 +101,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
     setError(null);
     setSubmittedResult(null);
     setSaveSuccess(false);
+    setShowRewardModal(false);
     setMcqChoices({});
     setSaqAnswers({});
 
@@ -243,6 +249,7 @@ export const ExamView: React.FC<ExamViewProps> = ({
         percentage,
         items,
       });
+      setShowRewardModal(true);
       setSubmitting(false);
 
       // Persist exam result in the background
@@ -482,6 +489,16 @@ export const ExamView: React.FC<ExamViewProps> = ({
                 <p className="mt-2 text-sm text-slate-600 tabular-nums">
                   MCQ: {submittedResult.mcqScore}/{mcqs.length} · SAQ: {submittedResult.saqScore}/{saqs.length * 2}
                 </p>
+                <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800 tabular-nums">
+                  <Trophy className="w-3.5 h-3.5 text-amber-600" />
+                  <span>
+                    {effectiveLangCode === 'bn'
+                      ? '+১০ বিদ্যা পয়েন্ট যোগ হয়েছে!'
+                      : effectiveLangCode === 'hi'
+                        ? '+10 विद्या पॉइंट्स जुड़े!'
+                        : '+10 Vidya Points earned!'}
+                  </span>
+                </div>
               </div>
               {saveSuccess && (
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
@@ -560,6 +577,19 @@ export const ExamView: React.FC<ExamViewProps> = ({
           </div>
         </div>
       )}
+
+      <PointsRewardModal
+        open={showRewardModal && Boolean(submittedResult)}
+        pointsEarned={10}
+        examScoreLabel={
+          submittedResult
+            ? `${displaySubject} · ${submittedResult.totalScore}/${submittedResult.maxScore} (${submittedResult.percentage}%)`
+            : ''
+        }
+        language={effectiveLangCode}
+        onClose={() => setShowRewardModal(false)}
+        onOpenScore={onOpenScore}
+      />
     </div>
   );
 };

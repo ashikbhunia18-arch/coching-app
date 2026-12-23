@@ -44,6 +44,7 @@ import {
   saveExamResult,
   saveStudyHistory,
   saveUserAvatar,
+  syncLeaderboardEntry,
   updateUserProfile,
 } from './lib/firestoreService';
 import { getAppStrings } from './lib/i18n';
@@ -86,6 +87,12 @@ const INITIAL_ROUTE: RouteState = {
   activeQuestion: null,
   activeSolution: null,
 };
+
+function computeAvgPct(list: ExamResult[]): number {
+  if (!list.length) return 0;
+  const total = list.reduce((sum, item) => sum + (Number(item.percentage) || 0), 0);
+  return Math.max(0, Math.min(100, Math.round(total / list.length)));
+}
 
 function getPageTitle(route: RouteState, language: string): string {
   const t = getAppStrings(language);
@@ -284,6 +291,14 @@ export default function App() {
             ]);
             setDoubts(remoteDoubts);
             setExams(remoteExams);
+            syncLeaderboardEntry({
+              uid: user.uid,
+              nickname: synced.nickname,
+              academicLevel: synced.academicLevel,
+              stream: synced.stream,
+              examCount: remoteExams.length,
+              avgPercentage: computeAvgPct(remoteExams),
+            }).catch(() => {});
           } catch {
             // Keep existing list if temporary read failure
           } finally {
@@ -614,11 +629,13 @@ export default function App() {
         details: `Completed signup (${created.schoolName})`,
       }).catch(() => {});
       setHistoryLoading(true);
+      let loadedExams: ExamResult[] = [];
       try {
         const [remoteDoubts, remoteExams] = await Promise.all([
           listUserStudyHistory(fbUser.uid),
           listUserExamResults(fbUser.uid),
         ]);
+        loadedExams = remoteExams;
         setDoubts(remoteDoubts);
         setExams(remoteExams);
       } catch {
@@ -626,6 +643,14 @@ export default function App() {
       } finally {
         setHistoryLoading(false);
       }
+      syncLeaderboardEntry({
+        uid: fbUser.uid,
+        nickname: created.nickname,
+        academicLevel: created.academicLevel,
+        stream: created.stream,
+        examCount: loadedExams.length,
+        avgPercentage: computeAvgPct(loadedExams),
+      }).catch(() => {});
     } catch (err) {
       setSetupError(
         err instanceof Error
@@ -1007,7 +1032,16 @@ export default function App() {
       userEmail: fbUser.email || profile.email,
       userNickname: profile.nickname,
     });
-    setExams((prev) => [saved, ...prev]);
+    const nextExams = [saved, ...exams.filter((e) => e.id !== saved.id)];
+    setExams((prev) => [saved, ...prev.filter((e) => e.id !== saved.id)]);
+    syncLeaderboardEntry({
+      uid: fbUser.uid,
+      nickname: profile.nickname,
+      academicLevel: profile.academicLevel,
+      stream: profile.stream,
+      examCount: nextExams.length,
+      avgPercentage: computeAvgPct(nextExams),
+    }).catch(() => {});
     trackActivity('submit_exam', {
       screen: 'exam',
       subject: resultData.subject,
@@ -1049,6 +1083,14 @@ export default function App() {
     setLanguage(patch.preferredLanguage);
     saveStoredProfile(updated);
     savePreferredLanguage(patch.preferredLanguage);
+    syncLeaderboardEntry({
+      uid: fbUser.uid,
+      nickname: updated.nickname,
+      academicLevel: updated.academicLevel,
+      stream: updated.stream,
+      examCount: exams.length,
+      avgPercentage: computeAvgPct(exams),
+    }).catch(() => {});
     trackActivity('update_profile', {
       screen: 'profile',
       academicLevel: patch.academicLevel,
@@ -1436,6 +1478,7 @@ export default function App() {
             language={language}
             onBack={goBack}
             onSemesterChange={handleSemesterChange}
+            onOpenScore={() => resetToTab('score')}
             onSaveResult={handleSaveExamResult}
           />
         )}

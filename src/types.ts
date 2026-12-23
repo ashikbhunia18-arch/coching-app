@@ -172,4 +172,15 @@ export interface ActivityLog {
   createdAt?: unknown;
 }
 
+export interface LeaderboardEntry {
+  uid: string;
+  nickname: string;
+  academicLevel: AcademicLevel;
+  stream: StreamType;
+  examCount: number;
+  vidyaPoints: number;
+  avgPercentage: number;
+  updatedAtIso?: string;
+}
+
 export const ADMIN_EMAIL = 'ad0535070@gmail.com';

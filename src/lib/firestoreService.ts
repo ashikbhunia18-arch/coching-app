@@ -21,6 +21,7 @@ import {
   ActivityLog,
   ExamItemReview,
   ExamResult,
+  LeaderboardEntry,
   StreamType,
   StudyHistoryEntry,
   UserProfile,
@@ -214,6 +215,123 @@ export async function adminListAllUserAvatars(maxCount = 300): Promise<Record<st
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+function mapLeaderboardDoc(d: { id: string; data: () => Record<string, unknown> }): LeaderboardEntry {
+  const data = d.data();
+  const examCount = Math.max(0, Math.round(Number(data.examCount || 0)));
+  return {
+    uid: String(data.uid || d.id),
+    nickname: String(data.nickname || 'Student'),
+    academicLevel: (data.academicLevel as AcademicLevel) || 'Class 10',
+    stream: (data.stream as StreamType) || 'None',
+    examCount,
+    vidyaPoints: examCount * 10,
+    avgPercentage: Math.max(0, Math.min(100, Math.round(Number(data.avgPercentage || 0)))),
+    updatedAtIso: toIsoString(data.updatedAt),
+  };
+}
+
+export async function syncLeaderboardEntry(input: {
+  uid: string;
+  nickname: string;
+  academicLevel: AcademicLevel;
+  stream: StreamType;
+  examCount: number;
+  avgPercentage: number;
+}): Promise<void> {
+  const cleanUid = input.uid.trim();
+  if (!cleanUid) return;
+  const safeExamCount = Math.max(0, Math.min(10000, Math.round(input.examCount)));
+  const safePoints = safeExamCount * 10;
+  const safeAvg = Math.max(0, Math.min(100, Math.round(input.avgPercentage)));
+  const cleanStream: StreamType =
+    input.academicLevel === 'Class 11' || input.academicLevel === 'Class 12'
+      ? input.stream || 'None'
+      : 'None';
+
+  const path = `leaderboard/${cleanUid}`;
+  try {
+    await setDoc(doc(db, 'leaderboard', cleanUid), {
+      uid: cleanUid,
+      nickname: (input.nickname || 'Student').trim().slice(0, 60) || 'Student',
+      academicLevel: input.academicLevel,
+      stream: cleanStream,
+      examCount: safeExamCount,
+      vidyaPoints: safePoints,
+      avgPercentage: safeAvg,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.warn('[VidyaPath] Leaderboard sync failed:', error);
+  }
+}
+
+export async function listLeaderboardEntries(maxCount = 200): Promise<LeaderboardEntry[]> {
+  const path = 'leaderboard';
+  const safeLimit = Math.min(maxCount, 200);
+  try {
+    const q = query(
+      collection(db, 'leaderboard'),
+      orderBy('vidyaPoints', 'desc'),
+      limit(safeLimit),
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map(mapLeaderboardDoc)
+      .sort((a, b) => b.vidyaPoints - a.vidyaPoints || b.avgPercentage - a.avgPercentage || a.nickname.localeCompare(b.nickname));
+  } catch {
+    try {
+      const fallbackQ = query(collection(db, 'leaderboard'), limit(safeLimit));
+      const snap = await getDocs(fallbackQ);
+      return snap.docs
+        .map(mapLeaderboardDoc)
+        .sort((a, b) => b.vidyaPoints - a.vidyaPoints || b.avgPercentage - a.avgPercentage || a.nickname.localeCompare(b.nickname));
+    } catch (innerErr) {
+      handleFirestoreError(innerErr, OperationType.LIST, path);
+    }
+  }
+}
+
+export function subscribeLeaderboard(
+  onUpdate: (entries: LeaderboardEntry[]) => void,
+  onError?: (err: Error) => void,
+  maxCount = 200,
+): () => void {
+  const safeLimit = Math.min(maxCount, 200);
+  const q = query(
+    collection(db, 'leaderboard'),
+    orderBy('vidyaPoints', 'desc'),
+    limit(safeLimit),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const sorted = snap.docs
+        .map(mapLeaderboardDoc)
+        .sort((a, b) => b.vidyaPoints - a.vidyaPoints || b.avgPercentage - a.avgPercentage || a.nickname.localeCompare(b.nickname));
+      onUpdate(sorted);
+    },
+    (err) => {
+      const fallbackQ = query(collection(db, 'leaderboard'), limit(safeLimit));
+      getDocs(fallbackQ)
+        .then((snap) => {
+          const sorted = snap.docs
+            .map(mapLeaderboardDoc)
+            .sort((a, b) => b.vidyaPoints - a.vidyaPoints || b.avgPercentage - a.avgPercentage || a.nickname.localeCompare(b.nickname));
+          onUpdate(sorted);
+        })
+        .catch((fallbackErr) => {
+          const message =
+            fallbackErr instanceof Error
+              ? fallbackErr.message
+              : err instanceof Error
+                ? err.message
+                : 'Unable to load leaderboard.';
+          onError?.(new Error(message));
+        });
+    },
+  );
 }
 
 export async function saveStudyHistory(input: {
@@ -541,6 +659,12 @@ export async function adminDeleteUser(uid: string): Promise<{
     await deleteDoc(doc(db, 'userAvatars', cleanUid));
   } catch {
     // Non-fatal if user had no avatar doc
+  }
+
+  try {
+    await deleteDoc(doc(db, 'leaderboard', cleanUid));
+  } catch {
+    // Non-fatal if user had no leaderboard doc
   }
 
   try {

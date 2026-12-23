@@ -75,11 +75,118 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-line-reveal {
+  .animate-line-reveal,
+  .vp-fade-in,
+  .vp-reward-pop,
+  .vp-trophy-bounce,
+  .vp-pulse-ring,
+  .vp-float-badge,
+  .vp-confetti {
     animation: none;
     opacity: 1;
     transform: none;
   }
+}
+
+@keyframes vpFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes vpRewardPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.75) translateY(24px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.04) translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes vpTrophyBounce {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(-10px) scale(1.08);
+  }
+  60% {
+    transform: translateY(-2px) scale(0.98);
+  }
+}
+
+@keyframes vpPulseRing {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+@keyframes vpFloatBadge {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.6);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vpConfetti {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.5);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(calc(var(--tx, 10px) * 0.4), calc(var(--ty, -20px) * 0.4)) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--tx, 20px), var(--ty, -40px)) scale(0.6);
+  }
+}
+
+.vp-fade-in {
+  animation: vpFadeIn 220ms ease-out forwards;
+}
+
+.vp-reward-pop {
+  animation: vpRewardPop 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vp-trophy-bounce {
+  animation: vpTrophyBounce 900ms cubic-bezier(0.34, 1.56, 0.64, 1) 1;
+}
+
+.vp-pulse-ring {
+  animation: vpPulseRing 1.3s ease-out infinite;
+}
+
+.vp-float-badge {
+  animation: vpFloatBadge 560ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+}
+
+.vp-confetti {
+  animation: vpConfetti 1100ms ease-out both;
 }
 
 .pb-safe {
