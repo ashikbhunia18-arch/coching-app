@@ -1091,6 +1091,252 @@ function findStepIndexAtTime(targetSec: number, stepStartTimes: number[]): numbe
   return 0;
 }
 
+const ALLOWED_MATH_WORDS = new Set([
+  'lcm',
+  'hcf',
+  'gcd',
+  'mod',
+  'log',
+  'ln',
+  'sin',
+  'cos',
+  'tan',
+  'cot',
+  'sec',
+  'csc',
+  'cosec',
+  'sqrt',
+  'abs',
+  'lhs',
+  'rhs',
+  'ans',
+  'min',
+  'max',
+  'sum',
+  'avg',
+]);
+
+const ENGLISH_STOPWORDS_TWO = new Set([
+  'is',
+  'to',
+  'of',
+  'so',
+  'we',
+  'by',
+  'in',
+  'or',
+  'at',
+  'as',
+  'it',
+  'on',
+  'no',
+  'if',
+  'do',
+  'be',
+  'an',
+  'am',
+  'my',
+  'up',
+  'go',
+  'he',
+  'us',
+  'me',
+]);
+
+function balanceOuterParens(expr: string): string {
+  let out = expr.trim();
+  while (out.startsWith('(') && out.endsWith(')')) {
+    let depth = 0;
+    let wrapsWhole = true;
+    for (let i = 0; i < out.length; i += 1) {
+      if (out[i] === '(') depth += 1;
+      else if (out[i] === ')') depth -= 1;
+      if (depth === 0 && i < out.length - 1) {
+        wrapsWhole = false;
+        break;
+      }
+    }
+    if (!wrapsWhole || depth !== 0) break;
+    out = out.slice(1, -1).trim();
+  }
+  return out;
+}
+
+function cleanMathExpression(raw: string): string | null {
+  let cleaned = raw
+    .replace(/[\u0964\u0965।,:;!?]+$/g, '')
+    .replace(/^[\u0964\u0965।,:;!?]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned) return null;
+
+  // Strip stray leading/trailing non-math words (e.g. "so 2x = 12" or "x = 6 is")
+  const tokens = cleaned.split(' ').filter(Boolean);
+  while (tokens.length > 0) {
+    const first = tokens[0].toLowerCase().replace(/[^a-z]/g, '');
+    if (
+      /^[a-zA-Z]+$/.test(tokens[0]) &&
+      ((first.length >= 2 && !ALLOWED_MATH_WORDS.has(first)) || ENGLISH_STOPWORDS_TWO.has(first))
+    ) {
+      tokens.shift();
+      continue;
+    }
+    break;
+  }
+  while (tokens.length > 0) {
+    const last = tokens[tokens.length - 1].toLowerCase().replace(/[^a-z]/g, '');
+    if (
+      /^[a-zA-Z]+$/.test(tokens[tokens.length - 1]) &&
+      ((last.length >= 2 && !ALLOWED_MATH_WORDS.has(last)) || ENGLISH_STOPWORDS_TWO.has(last))
+    ) {
+      tokens.pop();
+      continue;
+    }
+    break;
+  }
+
+  cleaned = tokens.join(' ').trim();
+  cleaned = cleaned.replace(/^[=+−\-*×/÷\s]+/, '').replace(/[=+−\-*×/÷\s]+$/, '').trim();
+  cleaned = balanceOuterParens(cleaned);
+
+  if (cleaned.length < 3) return null;
+
+  // Reject if any embedded Latin word >= 3 letters isn't a known math word
+  const latinWords = cleaned.match(/[a-zA-Z]{2,}/g) || [];
+  for (const w of latinWords) {
+    const lw = w.toLowerCase();
+    if (ENGLISH_STOPWORDS_TWO.has(lw)) return null;
+    if (lw.length >= 3 && !ALLOWED_MATH_WORDS.has(lw)) return null;
+  }
+
+  const hasDigitOrVar = /[0-9০-৯०-९]|[a-zA-Z]/.test(cleaned);
+  const hasOperator = /[=+\-−*×/÷^²³⁴⁵⁶⁷⁸⁹⁰√±≈≠≤≥<>%]/.test(cleaned);
+  if (!hasDigitOrVar || !hasOperator) return null;
+
+  // Require an '=' OR an arithmetic/power expression with at least 2 operands
+  if (!/[=≈≠≤≥<>]/.test(cleaned)) {
+    const operands = cleaned.match(/[0-9০-৯०-९]+(?:\.[0-9০-৯०-९]+)?|[a-zA-Z]/g) || [];
+    if (operands.length < 2 && !/[²³√%]/.test(cleaned)) return null;
+  }
+
+  // Format operators cleanly for chalkboard readability (preserve unary minus after operators/parens)
+  return cleaned
+    .replace(/\s*\*\s*/g, ' × ')
+    .replace(/\s*=\s*/g, ' = ')
+    .replace(/\s*\+\s*/g, ' + ')
+    .replace(/([^\s(\[=+−\-*×/÷])\s*-\s*/g, '$1 − ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function extractMathExpressions(text: string): string[] {
+  if (!text) return [];
+  // Matches runs containing strictly math characters (supports Latin vars, Bengali/Devanagari digits, math symbols)
+  const runRegex =
+    /[0-9০-৯०-९a-zA-Z=+\-−*×/÷^²³⁴⁵⁶⁷⁸⁹⁰√±≈≠≤≥><%°π.,()[\]{}\s]+/g;
+  const rawRuns = text.match(runRegex) || [];
+  const results: string[] = [];
+
+  for (const run of rawRuns) {
+    // Split multiple equations separated by top-level commas (e.g. "x = 2, y = 3")
+    const parts: string[] = [];
+    let current = '';
+    let depth = 0;
+    for (const ch of run) {
+      if (ch === '(' || ch === '[' || ch === '{') depth += 1;
+      else if (ch === ')' || ch === ']' || ch === '}') depth = Math.max(0, depth - 1);
+      if (ch === ',' && depth === 0) {
+        parts.push(current);
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    if (current) parts.push(current);
+
+    for (const part of parts) {
+      const cleaned = cleanMathExpression(part);
+      if (cleaned) {
+        results.push(cleaned);
+      }
+    }
+  }
+
+  // Deduplicate identical consecutive expressions within the same sentence
+  const deduped: string[] = [];
+  for (const expr of results) {
+    const norm = expr.replace(/\s+/g, '');
+    const prevNorm = deduped.length > 0 ? deduped[deduped.length - 1].replace(/\s+/g, '') : '';
+    if (norm !== prevNorm) {
+      deduped.push(expr);
+    }
+  }
+
+  return deduped;
+}
+
+function extractOperationCue(text: string): string | null {
+  if (!text) return null;
+  const t = text.toLowerCase();
+
+  // Bengali patterns
+  let m =
+    t.match(/([0-9০-৯]+(?:\.[0-9০-৯]+)?)\s*(?:দিয়ে|দিয়ে|দ্বারা)?\s*ভাগ(?:\s|$)/) ||
+    t.match(/ভাগ\s+(?:কর[বোে]|করে|করলে).*?([0-9০-৯]+(?:\.[0-9০-৯]+)?)/);
+  if (m) return `÷ ${m[1]}`;
+
+  m =
+    t.match(/([0-9০-৯]+(?:\.[0-9০-৯]+)?)\s*(?:দিয়ে|দিয়ে|দ্বারা)?\s*গুণ(?:\s|$)/) ||
+    t.match(/গুণ\s+(?:কর[বোে]|করে|করলে).*?([0-9০-৯]+(?:\.[0-9০-৯]+)?)/);
+  if (m) return `× ${m[1]}`;
+
+  m =
+    t.match(/([0-9০-৯]+(?:\.[0-9০-৯]+)?)\s*বিয়োগ(?:\s|$)/) ||
+    t.match(/([0-9০-৯]+(?:\.[0-9০-৯]+)?)\s*বিয়োগ(?:\s|$)/) ||
+    t.match(/(?:বিয়োগ|বিয়োগ)\s+(?:কর[বোে]|করে|করলে).*?([0-9০-৯]+(?:\.[0-9০-৯]+)?)/);
+  if (m) return `− ${m[1]}`;
+
+  m =
+    t.match(/([0-9০-৯]+(?:\.[0-9০-৯]+)?)\s*যোগ(?:\s|$)/) ||
+    t.match(/যোগ\s+(?:কর[বোে]|করে|করলে).*?([0-9০-৯]+(?:\.[0-9০-৯]+)?)/);
+  if (m) return `+ ${m[1]}`;
+
+  // Hindi patterns
+  m = t.match(/([0-9०-९]+(?:\.[0-9०-९]+)?)\s*(?:से)?\s*भाग/);
+  if (m) return `÷ ${m[1]}`;
+  m = t.match(/([0-9०-९]+(?:\.[0-9०-९]+)?)\s*(?:से)?\s*गुणा/);
+  if (m) return `× ${m[1]}`;
+  m = t.match(/([0-9०-९]+(?:\.[0-9०-९]+)?)\s*घटा/);
+  if (m) return `− ${m[1]}`;
+  m = t.match(/([0-9०-९]+(?:\.[0-9०-९]+)?)\s*जोड़/);
+  if (m) return `+ ${m[1]}`;
+
+  // English patterns
+  m = t.match(/divid(?:e|ing)(?:\s+both\s+sides)?\s+by\s+(-?[0-9]+(?:\.[0-9]+)?)/);
+  if (m) return `÷ ${m[1]}`;
+  m = t.match(/multipl(?:y|ying)(?:\s+both\s+sides)?\s+by\s+(-?[0-9]+(?:\.[0-9]+)?)/);
+  if (m) return `× ${m[1]}`;
+  m = t.match(/subtract(?:ing)?\s+(-?[0-9]+(?:\.[0-9]+)?)/);
+  if (m) return `− ${m[1]}`;
+  m = t.match(/add(?:ing)?\s+(-?[0-9]+(?:\.[0-9]+)?)/);
+  if (m) return `+ ${m[1]}`;
+  if (t.includes('square root') || t.includes('বর্গমূল') || t.includes('वर्गमूल')) return '√';
+  if (t.includes('square both sides') || t.includes('উভয় পক্ষকে বর্গ') || t.includes('উভয় পক্ষকে বর্গ')) {
+    return '( )²';
+  }
+
+  return null;
+}
+
+interface BoardLineEntry {
+  expr: string;
+  stepIdx: number;
+  subIdx: number;
+  subCount: number;
+  isFinal: boolean;
+}
+
 interface MathWhiteboardCanvasProps {
   question: string;
   questionLabel: string;
@@ -1119,117 +1365,224 @@ const MathWhiteboardCanvas: React.FC<MathWhiteboardCanvasProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const activeLineRef = useRef<HTMLDivElement | null>(null);
 
-  const activeGraphemes = useMemo(
-    () => splitGraphemes(steps[displayIdx] || ''),
-    [steps, displayIdx],
-  );
+  // Build pure math derivation lines mapped to each narration step (no prose sentences!)
+  const { boardEntries, stepCues, hasAnyMathExpr, headerMathExpr } = useMemo(() => {
+    const entries: BoardLineEntry[] = [];
+    const cues: (string | null)[] = [];
+    let lastNorm = '';
 
-  // Scroll smoothly so the active line being written stays visible
+    steps.forEach((stepText, stepIdx) => {
+      const exprs = extractMathExpressions(stepText);
+      const uniqueNew = exprs.filter((e) => {
+        const n = e.replace(/\s+/g, '');
+        if (n === lastNorm) return false;
+        lastNorm = n;
+        return true;
+      });
+
+      if (uniqueNew.length > 0) {
+        uniqueNew.forEach((expr, subIdx) => {
+          entries.push({
+            expr,
+            stepIdx,
+            subIdx,
+            subCount: uniqueNew.length,
+            isFinal: false,
+          });
+        });
+        cues.push(null);
+      } else {
+        cues.push(extractOperationCue(stepText));
+      }
+    });
+
+    if (entries.length > 0) {
+      entries[entries.length - 1].isFinal = true;
+    }
+
+    const qExprs = extractMathExpressions(question);
+    return {
+      boardEntries: entries,
+      stepCues: cues,
+      hasAnyMathExpr: entries.length > 0,
+      headerMathExpr: qExprs[0] || null,
+    };
+  }, [steps, question]);
+
+  // Only reveal math lines up to the current playback step
+  const visibleEntries = useMemo(() => {
+    if (!hasStartedOnce) return [];
+    if (hasFinished) return boardEntries;
+    return boardEntries.filter((entry) => entry.stepIdx <= displayIdx);
+  }, [hasStartedOnce, hasFinished, boardEntries, displayIdx]);
+
+  // Symbolic operation hint when voice is on a prose-only step (e.g. "− 5" or "÷ 2")
+  const activeCue =
+    hasStartedOnce && !hasFinished && hasAnyMathExpr ? stepCues[displayIdx] || null : null;
+
+  // Scroll smoothly so the latest written math line stays in view
   useEffect(() => {
     if (!hasStartedOnce) return;
     const container = scrollContainerRef.current;
     const activeEl = activeLineRef.current;
     if (!container || !activeEl) return;
     const elBottom = activeEl.offsetTop + activeEl.offsetHeight;
-    const targetTop = Math.max(0, elBottom - container.clientHeight + 36);
+    const targetTop = Math.max(0, elBottom - container.clientHeight + 40);
     container.scrollTo({ top: targetTop, behavior: 'smooth' });
-  }, [displayIdx, hasStartedOnce, hasFinished, isFullscreen]);
+  }, [visibleEntries.length, displayIdx, hasStartedOnce, hasFinished, isFullscreen]);
 
-  const shownSteps = hasFinished
-    ? steps
-    : hasStartedOnce
-      ? steps.slice(0, Math.min(steps.length, displayIdx + 1))
-      : [];
+  // Fallback for rare word-only proofs with zero math expressions: show only the current single line (never stacked prose)
+  const fallbackLine = !hasAnyMathExpr && hasStartedOnce ? steps[displayIdx] || question : '';
+  const fallbackGraphemes = useMemo(() => splitGraphemes(fallbackLine), [fallbackLine]);
 
   return (
     <div
-      dir={dir}
-      className={`vp-whiteboard-grid relative w-full h-full flex flex-col bg-[#0B1220] text-slate-100 ${
-        isFullscreen ? 'px-5 sm:px-10 py-5 sm:py-7' : 'px-4 sm:px-6 py-3.5 sm:py-4'
+      dir="ltr"
+      className={`vp-whiteboard-grid relative w-full h-full flex flex-col bg-[#0C1423] text-slate-100 ${
+        isFullscreen ? 'px-6 sm:px-14 py-6 sm:py-9' : 'px-5 sm:px-8 py-4 sm:py-5'
       }`}
     >
-      {/* Question header pinned on the board */}
-      <div className="shrink-0 pb-2.5 mb-3 border-b border-slate-800/90 flex items-start gap-2.5">
-        <span className="shrink-0 mt-0.5 px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/30 text-sky-300 text-[11px] font-semibold">
-          {questionLabel}
-        </span>
-        <p
-          className={`font-semibold text-white leading-snug line-clamp-2 ${
-            isFullscreen ? 'text-base sm:text-xl' : 'text-sm sm:text-base'
-          }`}
-        >
-          {question}
-        </p>
+      {/* Subtle top chalk header showing just the problem equation */}
+      <div className="shrink-0 pb-2.5 mb-3 border-b border-slate-800/80 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="shrink-0 px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-sky-300 text-[10px] font-semibold uppercase tracking-wide">
+            {headerMathExpr ? 'Q' : questionLabel}
+          </span>
+          <p
+            dir={headerMathExpr ? 'ltr' : dir}
+            className={`font-semibold text-slate-100 truncate ${
+              headerMathExpr ? 'font-mono tabular-nums tracking-wide' : ''
+            } ${isFullscreen ? 'text-lg sm:text-2xl' : 'text-sm sm:text-base'}`}
+          >
+            {headerMathExpr || question}
+          </p>
+        </div>
+
+        {/* Active symbolic operation cue when voice explains the next step (zero prose!) */}
+        {activeCue && (
+          <span
+            key={`${displayIdx}-${activeCue}`}
+            className="animate-line-reveal shrink-0 px-2.5 py-0.5 rounded-lg bg-amber-400/18 border border-amber-300/45 text-amber-200 font-mono font-bold tabular-nums text-xs sm:text-sm"
+          >
+            {activeCue}
+          </span>
+        )}
       </div>
 
-      {/* Progressive board writing area */}
+      {/* Pure chalkboard math derivation area */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-2.5 sm:space-y-3"
+        className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-start gap-2 sm:gap-3 py-2"
       >
-        {shownSteps.map((step, i) => {
-          const isCurrentActive = !hasFinished && i === displayIdx;
-          const isFinalStep = hasFinished && i === steps.length - 1;
+        {hasAnyMathExpr ? (
+          visibleEntries.map((entry, idx) => {
+            const isWritingThisStep = !hasFinished && entry.stepIdx === displayIdx;
+            const isLatestLine = idx === visibleEntries.length - 1;
+            const isFinalHighlighted =
+              entry.isFinal && (hasFinished || (isWritingThisStep && entry.subIdx === entry.subCount - 1 && stepProgress >= 0.85));
 
-          let renderedText = step;
-          let showCaret = false;
+            let renderedExpr = entry.expr;
+            let showCaret = false;
 
-          if (isCurrentActive) {
-            if (!isPlaying && stepProgress <= 0.01) {
-              renderedText = step;
-            } else {
-              const clamped = Math.max(0.04, Math.min(1, stepProgress));
-              const charCount = Math.max(1, Math.round(activeGraphemes.length * clamped));
-              renderedText = activeGraphemes.slice(0, charCount).join('');
-              showCaret = isPlaying && charCount < activeGraphemes.length;
+            if (isWritingThisStep) {
+              // Allocate step duration proportionally across multiple equations inside one spoken line
+              const sliceStart = entry.subIdx / entry.subCount;
+              const sliceEnd = (entry.subIdx + 1) / entry.subCount;
+              const localProgress =
+                !isPlaying && stepProgress <= 0.01
+                  ? 1
+                  : Math.max(0, Math.min(1, (stepProgress - sliceStart) / (sliceEnd - sliceStart)));
+
+              if (localProgress <= 0.001 && entry.subIdx > 0) {
+                return null;
+              }
+              const chars = splitGraphemes(entry.expr);
+              const count = Math.max(1, Math.round(chars.length * Math.max(0.05, localProgress)));
+              renderedExpr = chars.slice(0, count).join('');
+              showCaret = isPlaying && count < chars.length;
             }
-          }
 
-          return (
-            <div
-              key={`${i}-${step.slice(0, 18)}`}
-              ref={isCurrentActive || isFinalStep ? activeLineRef : undefined}
-              className={`flex items-start gap-2.5 sm:gap-3 rounded-xl px-3 py-2 transition-colors duration-300 ${
-                isCurrentActive
-                  ? 'bg-sky-500/12 border border-sky-400/35'
-                  : isFinalStep
-                    ? 'bg-emerald-500/14 border border-emerald-400/40'
-                    : 'bg-slate-900/45 border border-slate-800/70'
-              }`}
-            >
-              <span
-                className={`shrink-0 mt-0.5 font-mono tabular-nums text-[11px] font-bold px-1.5 py-0.5 rounded ${
-                  isCurrentActive
-                    ? 'bg-sky-500/25 text-sky-200'
-                    : isFinalStep
-                      ? 'bg-emerald-500/25 text-emerald-200'
-                      : 'bg-slate-800 text-slate-400'
+            const prefix = idx === 0 ? '' : isFinalHighlighted ? '∴' : '⇒';
+
+            return (
+              <div
+                key={`${entry.stepIdx}-${entry.subIdx}-${entry.expr}`}
+                ref={isLatestLine ? activeLineRef : undefined}
+                className={`flex items-center justify-center gap-3 sm:gap-4 transition-all duration-300 ${
+                  isFinalHighlighted
+                    ? 'px-5 py-2 rounded-xl border-2 border-emerald-400/65 bg-emerald-500/12 mt-1'
+                    : isLatestLine && !hasFinished
+                      ? 'px-3 py-1 rounded-lg bg-sky-500/8'
+                      : 'px-3 py-0.5'
                 }`}
               >
-                {String(i + 1).padStart(2, '0')}
-              </span>
-              <p
-                className={`leading-relaxed font-medium tracking-[0.01em] break-words flex-1 ${
-                  isFullscreen ? 'text-base sm:text-xl' : 'text-sm sm:text-[15px]'
-                } ${
-                  isCurrentActive
-                    ? 'text-white'
-                    : isFinalStep
-                      ? 'text-emerald-100 font-semibold'
-                      : 'text-slate-200/90'
-                }`}
-              >
-                {renderedText}
-                {showCaret && (
+                {prefix && (
                   <span
-                    aria-hidden="true"
-                    className="vp-caret-blink inline-block w-[2.5px] h-[1.05em] ml-0.5 -mb-[2px] bg-sky-400 align-baseline rounded-sm"
-                  />
+                    className={`font-mono font-bold select-none shrink-0 ${
+                      isFullscreen ? 'text-xl sm:text-3xl' : 'text-base sm:text-xl'
+                    } ${isFinalHighlighted ? 'text-emerald-300' : 'text-sky-400/80'}`}
+                  >
+                    {prefix}
+                  </span>
                 )}
+                <span
+                  className={`font-mono tabular-nums tracking-wider font-semibold whitespace-pre-wrap text-center ${
+                    isFullscreen ? 'text-2xl sm:text-4xl' : 'text-lg sm:text-2xl'
+                  } ${
+                    isFinalHighlighted
+                      ? 'text-emerald-200 font-bold'
+                      : isLatestLine && !hasFinished
+                        ? 'text-white'
+                        : 'text-slate-200/85'
+                  }`}
+                >
+                  {renderedExpr}
+                  {showCaret && (
+                    <span
+                      aria-hidden="true"
+                      className="vp-caret-blink inline-block w-[3px] h-[0.95em] ml-1 -mb-[2px] bg-sky-400 align-baseline rounded-sm"
+                    />
+                  )}
+                </span>
+              </div>
+            );
+          })
+        ) : (
+          // Single-line clean fallback when a math proof contains zero equations
+          fallbackLine && (
+            <div
+              dir={dir}
+              ref={activeLineRef}
+              className="my-auto px-4 max-w-2xl text-center"
+            >
+              <p
+                className={`font-medium leading-relaxed text-white ${
+                  isFullscreen ? 'text-xl sm:text-3xl' : 'text-base sm:text-xl'
+                }`}
+              >
+                {(() => {
+                  const count =
+                    !isPlaying && stepProgress <= 0.01
+                      ? fallbackGraphemes.length
+                      : Math.max(1, Math.round(fallbackGraphemes.length * Math.max(0.05, stepProgress)));
+                  const text = fallbackGraphemes.slice(0, count).join('');
+                  const show = isPlaying && count < fallbackGraphemes.length;
+                  return (
+                    <>
+                      {text}
+                      {show && (
+                        <span
+                          aria-hidden="true"
+                          className="vp-caret-blink inline-block w-[3px] h-[0.95em] ml-1 -mb-[2px] bg-sky-400 align-baseline rounded-sm"
+                        />
+                      )}
+                    </>
+                  );
+                })()}
               </p>
             </div>
-          );
-        })}
+          )
+        )}
       </div>
     </div>
   );

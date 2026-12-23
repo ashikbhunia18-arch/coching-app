@@ -67,6 +67,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
   const [hasFinished, setHasFinished] = useState(false);
   const [audioNotice, setAudioNotice] = useState<string | null>(null);
   const [videoEnabled, setVideoEnabled] = useState(true);
+  const [listShowAll, setListShowAll] = useState(false);
 
   const runTokenRef = useRef(0);
   const fallbackTimerRef = useRef<number | null>(null);
@@ -124,6 +125,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
     setHasFinished(false);
     setAudioNotice(null);
     setVideoEnabled(true);
+    setListShowAll(false);
     currentIdxRef.current = 0;
   }, [solution?.question, solution?.onlySolution, solution?.subject, langInfo.speechLang, stopNarration]);
 
@@ -250,6 +252,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
     setVisibleCount(0);
     setActiveLineIdx(-1);
     setHasFinished(false);
+    setListShowAll(false);
     currentIdxRef.current = 0;
     setActiveTab('steps');
     playFromLine(0);
@@ -521,38 +524,39 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                 </div>
 
                 <ol dir={langInfo.dir || 'ltr'} className="space-y-3">
-                  {solution.steps.slice(0, Math.max(visibleCount, 1)).map((line, idx) => {
-                    const isCurrent = idx === activeLineIdx && isPlaying;
-                    return (
-                      <li
-                        key={idx}
-                        className={`animate-line-reveal flex items-start gap-3.5 p-4 rounded-xl border transition-colors ${
-                          isCurrent
-                            ? 'bg-[#EFF6FF] border-[#1D4ED8]/40 text-slate-900'
-                            : 'bg-slate-50/70 border-slate-200/80 text-slate-800'
-                        }`}
-                      >
-                        <span
-                          className={`font-mono text-xs font-semibold tabular-nums mt-0.5 shrink-0 ${
-                            isCurrent ? 'text-[#1D4ED8]' : 'text-slate-400'
+                  {solution.steps
+                    .slice(0, listShowAll ? solution.steps.length : Math.max(visibleCount, 1))
+                    .map((line, idx) => {
+                      const isCurrent = idx === activeLineIdx && isPlaying;
+                      return (
+                        <li
+                          key={idx}
+                          className={`animate-line-reveal flex items-start gap-3.5 p-4 rounded-xl border transition-colors ${
+                            isCurrent
+                              ? 'bg-[#EFF6FF] border-[#1D4ED8]/40 text-slate-900'
+                              : 'bg-slate-50/70 border-slate-200/80 text-slate-800'
                           }`}
                         >
-                          {String(idx + 1).padStart(2, '0')}
-                        </span>
-                        <p className="text-[15px] leading-relaxed flex-1">{line}</p>
-                      </li>
-                    );
-                  })}
+                          <span
+                            className={`font-mono text-xs font-semibold tabular-nums mt-0.5 shrink-0 ${
+                              isCurrent ? 'text-[#1D4ED8]' : 'text-slate-400'
+                            }`}
+                          >
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <p className="text-[15px] leading-relaxed flex-1">{line}</p>
+                        </li>
+                      );
+                    })}
                 </ol>
 
-                {visibleCount < solution.steps.length && (
+                {!listShowAll && visibleCount < solution.steps.length && (
                   <div className="pt-2 flex justify-end">
                     <button
                       type="button"
                       onClick={() => {
-                        stopNarration();
-                        setVisibleCount(solution.steps.length);
-                        setHasFinished(true);
+                        // Only expand the reading list below — never dump all lines onto the video screen
+                        setListShowAll(true);
                       }}
                       className="text-sm font-medium text-slate-600 hover:text-slate-900 underline underline-offset-4 cursor-pointer"
                     >
