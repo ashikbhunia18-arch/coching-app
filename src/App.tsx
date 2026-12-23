@@ -37,6 +37,7 @@ import {
   getUserProfile,
   listUserExamResults,
   listUserStudyHistory,
+  logUserActivity,
   saveExamResult,
   saveStudyHistory,
   updateUserProfile,
@@ -61,6 +62,7 @@ import {
 } from './lib/storage';
 import {
   AcademicLevel,
+  ActivityAction,
   ADMIN_EMAIL,
   ExamResult,
   RouteState,
@@ -232,6 +234,15 @@ export default function App() {
           saveStoredProfile(synced);
           setNeedsProfileSetup(false);
           updateUserProfile(user.uid, { loginTime }).catch(() => {});
+          logUserActivity({
+            userId: user.uid,
+            userEmail: user.email || synced.email,
+            userNickname: synced.nickname,
+            action: 'app_open',
+            screen: 'home',
+            academicLevel: synced.academicLevel,
+            details: `Opened app (${synced.academicLevel}${synced.stream && synced.stream !== 'None' ? ` · ${synced.stream}` : ''})`,
+          }).catch(() => {});
 
           setHistoryLoading(true);
           try {
@@ -552,6 +563,15 @@ export default function App() {
       saveStoredProfile(created);
       setNeedsProfileSetup(false);
       setRouteStack([INITIAL_ROUTE]);
+      logUserActivity({
+        userId: fbUser.uid,
+        userEmail: fbUser.email || created.email,
+        userNickname: created.nickname,
+        action: 'login',
+        screen: 'home',
+        academicLevel: created.academicLevel,
+        details: `Completed signup (${created.schoolName})`,
+      }).catch(() => {});
       setHistoryLoading(true);
       try {
         const [remoteDoubts, remoteExams] = await Promise.all([
@@ -584,8 +604,71 @@ export default function App() {
       setProfile(next);
       saveStoredProfile(next);
       updateUserProfile(fbUser.uid, { preferredLanguage: code }).catch(() => {});
+      logUserActivity({
+        userId: fbUser.uid,
+        userEmail: fbUser.email || profile.email,
+        userNickname: profile.nickname,
+        action: 'change_language',
+        screen: currentRoute.screen,
+        academicLevel: profile.academicLevel,
+        details: `Switched language to ${code}`,
+      }).catch(() => {});
     }
   };
+
+  const trackActivity = useCallback(
+    (
+      action: ActivityAction,
+      meta?: { screen?: string; subject?: string; academicLevel?: string; details?: string },
+    ) => {
+      if (!fbUser || !profile || needsProfileSetup) return;
+      logUserActivity({
+        userId: fbUser.uid,
+        userEmail: fbUser.email || profile.email,
+        userNickname: profile.nickname,
+        action,
+        screen: meta?.screen || currentRoute.screen,
+        subject: meta?.subject || currentRoute.selectedSubject || '',
+        academicLevel: meta?.academicLevel || currentRoute.selectedTrack || profile.academicLevel || '',
+        details: meta?.details || '',
+      }).catch(() => {});
+    },
+    [fbUser, profile, needsProfileSetup, currentRoute.screen, currentRoute.selectedSubject, currentRoute.selectedTrack],
+  );
+
+  // Track which screen the user is currently viewing (deduped in logUserActivity)
+  const lastTrackedRouteRef = useRef('');
+  useEffect(() => {
+    if (!authReady || !fbUser || !profile || needsProfileSetup) return;
+    if (currentRoute.screen === 'admin') return;
+    const key = `${currentRoute.screen}|${currentRoute.selectedTrack || ''}|${currentRoute.selectedSubject || ''}|${currentRoute.selectedMapSubject || ''}`;
+    if (lastTrackedRouteRef.current === key) return;
+    lastTrackedRouteRef.current = key;
+    const detail =
+      currentRoute.screen === 'map_pointing'
+        ? `Opened ${currentRoute.selectedMapSubject || 'Geography'} Map Pointing`
+        : currentRoute.selectedSubject
+          ? `Viewing ${currentRoute.selectedSubject}`
+          : currentRoute.selectedTrack
+            ? `Viewing ${currentRoute.selectedTrack}`
+            : `Viewing ${currentRoute.screen}`;
+    trackActivity('view_screen', {
+      screen: currentRoute.screen,
+      subject: currentRoute.selectedSubject || currentRoute.selectedMapSubject || '',
+      academicLevel: currentRoute.selectedTrack || profile.academicLevel,
+      details: detail,
+    });
+  }, [
+    authReady,
+    fbUser,
+    profile,
+    needsProfileSetup,
+    currentRoute.screen,
+    currentRoute.selectedTrack,
+    currentRoute.selectedSubject,
+    currentRoute.selectedMapSubject,
+    trackActivity,
+  ]);
 
   const getEffectiveLockedCombo = useCallback(
     (level: AcademicLevel) => {
@@ -794,6 +877,12 @@ export default function App() {
     });
 
     requestSolution(question, subject, level, stream, language, semester);
+    trackActivity('ask_question', {
+      screen: 'solution',
+      subject,
+      academicLevel: level,
+      details: question.slice(0, 220),
+    });
   };
 
   const handleOpenHistoryEntry = (entry: StudyHistoryEntry) => {
@@ -816,6 +905,12 @@ export default function App() {
         steps: entry.steps,
       },
     });
+    trackActivity('view_solution', {
+      screen: 'solution',
+      subject: entry.subject,
+      academicLevel: entry.academicLevel,
+      details: `Reopened: ${entry.question.slice(0, 200)}`,
+    });
   };
 
   const handleSaveExamResult = async (resultData: Omit<ExamResult, 'id' | 'createdAt' | 'createdAtIso'>) => {
@@ -827,12 +922,25 @@ export default function App() {
       userNickname: profile.nickname,
     });
     setExams((prev) => [saved, ...prev]);
+    trackActivity('submit_exam', {
+      screen: 'exam',
+      subject: resultData.subject,
+      academicLevel: resultData.academicLevel,
+      details: `Score: ${resultData.totalScore}/${resultData.maxScore} (${resultData.percentage}%)`,
+    });
   };
 
   const handleDeleteDoubt = async (id: string) => {
     if (!fbUser) return;
+    const removed = doubts.find((d) => d.id === id);
     await deleteStudyHistoryEntry(id);
     setDoubts((prev) => prev.filter((d) => d.id !== id));
+    trackActivity('delete_history', {
+      screen: 'history',
+      subject: removed?.subject || '',
+      academicLevel: removed?.academicLevel || '',
+      details: removed ? `Deleted: ${removed.question.slice(0, 140)}` : 'Deleted saved question',
+    });
   };
 
   const handleProfileUpdate = async (patch: {
@@ -855,12 +963,29 @@ export default function App() {
     setLanguage(patch.preferredLanguage);
     saveStoredProfile(updated);
     savePreferredLanguage(patch.preferredLanguage);
+    trackActivity('update_profile', {
+      screen: 'profile',
+      academicLevel: patch.academicLevel,
+      details: `Updated profile (${patch.academicLevel}${patch.stream && patch.stream !== 'None' ? ` · ${patch.stream}` : ''}, ${patch.schoolName})`,
+    });
   };
 
   const handleLogout = async () => {
     stopAllSpeech();
+    if (fbUser && profile) {
+      await logUserActivity({
+        userId: fbUser.uid,
+        userEmail: fbUser.email || profile.email,
+        userNickname: profile.nickname,
+        action: 'logout',
+        screen: currentRoute.screen,
+        academicLevel: profile.academicLevel,
+        details: 'Signed out from app',
+      }).catch(() => {});
+    }
     await signOut(auth);
     clearStoredSession();
+    lastTrackedRouteRef.current = '';
     setProfile(null);
     setDoubts([]);
     setExams([]);
@@ -1052,33 +1177,51 @@ export default function App() {
                   selectedSubject: null,
                 });
               }}
-              onSelectSubject={(subjectName) =>
+              onSelectSubject={(subjectName) => {
+                trackActivity('select_subject', {
+                  screen: 'chat',
+                  subject: subjectName,
+                  academicLevel: activeLevel,
+                  details: `Opened ${subjectName} (${activeLevel})`,
+                });
                 pushRoute({
                   screen: 'chat',
                   selectedTrack: activeLevel,
                   selectedStream: (lockedCombo?.stream as StreamType) || activeStream,
                   selectedSemester: activeSemester,
                   selectedSubject: subjectName,
-                })
-              }
-              onTakeExam={(subjectName) =>
+                });
+              }}
+              onTakeExam={(subjectName) => {
+                trackActivity('take_exam', {
+                  screen: 'exam',
+                  subject: subjectName,
+                  academicLevel: activeLevel,
+                  details: `Started ${subjectName} exam`,
+                });
                 pushRoute({
                   screen: 'exam',
                   selectedTrack: activeLevel,
                   selectedStream: (lockedCombo?.stream as StreamType) || activeStream,
                   selectedSemester: activeSemester,
                   selectedSubject: subjectName,
-                })
-              }
-              onOpenMapPointing={(mapSubj) =>
+                });
+              }}
+              onOpenMapPointing={(mapSubj) => {
+                trackActivity('open_map', {
+                  screen: 'map_pointing',
+                  subject: mapSubj,
+                  academicLevel: activeLevel,
+                  details: `Opened ${mapSubj} Map Pointing`,
+                });
                 pushRoute({
                   screen: 'map_pointing',
                   selectedTrack: activeLevel,
                   selectedStream: (lockedCombo?.stream as StreamType) || activeStream,
                   selectedSemester: activeSemester,
                   selectedMapSubject: mapSubj,
-                })
-              }
+                });
+              }}
             />
           );
         })()}
@@ -1093,16 +1236,28 @@ export default function App() {
             recentEntries={doubts}
             onBack={goBack}
             onSemesterChange={handleSemesterChange}
-            onTakeExam={() =>
+            onTakeExam={() => {
+              trackActivity('take_exam', {
+                screen: 'exam',
+                subject: activeSubject,
+                academicLevel: activeLevel,
+                details: `Started ${activeSubject} exam`,
+              });
               pushRoute({
                 screen: 'exam',
                 selectedTrack: activeLevel,
                 selectedStream: activeStream,
                 selectedSemester: activeSemester,
                 selectedSubject: activeSubject,
-              })
-            }
-            onOpenMapPointing={(mapSubj) =>
+              });
+            }}
+            onOpenMapPointing={(mapSubj) => {
+              trackActivity('open_map', {
+                screen: 'map_pointing',
+                subject: mapSubj,
+                academicLevel: activeLevel,
+                details: `Opened ${mapSubj} Map Pointing`,
+              });
               pushRoute({
                 screen: 'map_pointing',
                 selectedTrack: activeLevel,
@@ -1110,8 +1265,8 @@ export default function App() {
                 selectedSemester: activeSemester,
                 selectedSubject: activeSubject,
                 selectedMapSubject: mapSubj,
-              })
-            }
+              });
+            }}
             onSendQuestion={handleSendQuestion}
             onOpenHistoryEntry={handleOpenHistoryEntry}
           />
@@ -1124,6 +1279,14 @@ export default function App() {
             error={solutionError}
             savedNotice={solutionSaved}
             onBack={goBack}
+            onActivity={(action, details) =>
+              trackActivity(action, {
+                screen: 'solution',
+                subject: currentRoute.activeSolution?.subject || activeSubject,
+                academicLevel: currentRoute.activeSolution?.academicLevel || activeLevel,
+                details,
+              })
+            }
             onRetry={() => {
               if (currentRoute.activeQuestion) {
                 requestSolution(
@@ -1136,15 +1299,21 @@ export default function App() {
                 );
               }
             }}
-            onTakeExam={() =>
+            onTakeExam={() => {
+              trackActivity('take_exam', {
+                screen: 'exam',
+                subject: activeSubject,
+                academicLevel: activeLevel,
+                details: `Started ${activeSubject} exam`,
+              });
               pushRoute({
                 screen: 'exam',
                 selectedTrack: activeLevel,
                 selectedStream: activeStream,
                 selectedSemester: activeSemester,
                 selectedSubject: activeSubject,
-              })
-            }
+              });
+            }}
           />
         )}
 

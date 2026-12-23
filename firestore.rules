@@ -48,6 +48,15 @@ service cloud.firestore {
       ];
     }
 
+    function isValidActivityAction(action) {
+      return action is string && action in [
+        'app_open', 'login', 'logout', 'view_screen', 'select_subject',
+        'ask_question', 'view_solution', 'play_video', 'play_voice',
+        'open_map', 'take_exam', 'submit_exam', 'update_profile',
+        'change_language', 'delete_history'
+      ];
+    }
+
     // ---- Entity Validation Blueprints (No existing() or diff() inside) ----
     function isValidUserProfile(data) {
       return data.keys().hasAll([
@@ -128,6 +137,28 @@ service cloud.firestore {
       && data.createdAt is timestamp;
     }
 
+    function isValidActivityLog(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'userEmail', 'userNickname', 'action',
+        'screen', 'subject', 'academicLevel', 'details', 'device', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'userId', 'userEmail', 'userNickname', 'action',
+        'screen', 'subject', 'academicLevel', 'details', 'device', 'createdAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.userId)
+      && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 254
+      && data.userNickname is string && data.userNickname.size() >= 1 && data.userNickname.size() <= 60
+      && isValidActivityAction(data.action)
+      && data.screen is string && data.screen.size() >= 1 && data.screen.size() <= 40
+      && data.subject is string && data.subject.size() <= 80
+      && data.academicLevel is string && data.academicLevel.size() <= 40
+      && data.details is string && data.details.size() <= 400
+      && data.device is string && data.device.size() >= 1 && data.device.size() <= 40
+      && data.createdAt is timestamp;
+    }
+
     // ---- Collection: users/{userId} (Contains PII) ----
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -194,6 +225,24 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if isSignedIn() && isValidId(resultId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Collection: activityLogs/{logId} (Admin-only reads, immutable append-only audit log) ----
+    match /activityLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedEmail()
+        && isValidId(logId)
+        && isValidActivityLog(incoming())
+        && incoming().id == logId
+        && incoming().userId == request.auth.uid
+        && incoming().userEmail == request.auth.token.email
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(logId);
     }
   }
 }

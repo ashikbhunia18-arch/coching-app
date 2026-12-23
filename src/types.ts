@@ -137,4 +137,36 @@ export interface RouteState {
   historyEntryId?: string | null;
 }
 
+export type ActivityAction =
+  | 'app_open'
+  | 'login'
+  | 'logout'
+  | 'view_screen'
+  | 'select_subject'
+  | 'ask_question'
+  | 'view_solution'
+  | 'play_video'
+  | 'play_voice'
+  | 'open_map'
+  | 'take_exam'
+  | 'submit_exam'
+  | 'update_profile'
+  | 'change_language'
+  | 'delete_history';
+
+export interface ActivityLog {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userNickname: string;
+  action: ActivityAction;
+  screen: string;
+  subject: string;
+  academicLevel: string;
+  details: string;
+  device: string;
+  createdAtIso?: string;
+  createdAt?: unknown;
+}
+
 export const ADMIN_EMAIL = 'ad0535070@gmail.com';

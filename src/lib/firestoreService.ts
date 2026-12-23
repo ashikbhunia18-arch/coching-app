@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -16,6 +17,8 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   AcademicLevel,
+  ActivityAction,
+  ActivityLog,
   ExamItemReview,
   ExamResult,
   StreamType,
@@ -397,12 +400,163 @@ export async function adminDeleteUser(uid: string): Promise<{
   }
 
   try {
+    const logsSnap = await getDocs(
+      query(collection(db, 'activityLogs'), where('userId', '==', cleanUid), limit(200)),
+    );
+    await Promise.all(logsSnap.docs.map((d) => deleteDoc(d.ref)));
+  } catch {
+    // Non-fatal if activityLogs cleanup fails
+  }
+
+  try {
     await deleteDoc(doc(db, 'users', cleanUid));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `users/${cleanUid}`);
   }
 
   return { deletedHistory, deletedExams };
+}
+
+export function detectDeviceLabel(): string {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') return 'Web App';
+  const ua = navigator.userAgent || '';
+  const hasCap = Boolean(
+    (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.(),
+  );
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (navigator as { standalone?: boolean }).standalone === true;
+  if (hasCap) return 'Android App';
+  if (/android/i.test(ua)) return isStandalone ? 'Android PWA' : 'Android Web';
+  if (/iphone|ipad|ipod/i.test(ua)) return isStandalone ? 'iOS PWA' : 'iOS Web';
+  if (/mobile/i.test(ua)) return isStandalone ? 'Mobile PWA' : 'Mobile Web';
+  return isStandalone ? 'Desktop PWA' : 'Desktop Web';
+}
+
+const lastLogFingerprints = new Map<string, number>();
+
+export async function logUserActivity(input: {
+  userId: string;
+  userEmail: string;
+  userNickname: string;
+  action: ActivityAction;
+  screen: string;
+  subject?: string;
+  academicLevel?: string;
+  details?: string;
+}): Promise<void> {
+  if (!input.userId || !input.userEmail) return;
+
+  // Quota protection: deduplicate identical screen views within 8s and repeated clicks within 2s
+  const fingerprint = `${input.userId}|${input.action}|${input.screen}|${input.subject || ''}|${(input.details || '').slice(0, 60)}`;
+  const now = Date.now();
+  const minGapMs = input.action === 'view_screen' ? 8000 : 1500;
+  const lastAt = lastLogFingerprints.get(fingerprint);
+  if (lastAt && now - lastAt < minGapMs) return;
+  lastLogFingerprints.set(fingerprint, now);
+  if (lastLogFingerprints.size > 100) {
+    const firstKey = lastLogFingerprints.keys().next().value;
+    if (firstKey) lastLogFingerprints.delete(firstKey);
+  }
+
+  const id = makeSafeId('act');
+  const payload = {
+    id,
+    userId: input.userId.slice(0, 128),
+    userEmail: input.userEmail.slice(0, 254),
+    userNickname: (input.userNickname || input.userEmail.split('@')[0] || 'Student').trim().slice(0, 60),
+    action: input.action,
+    screen: (input.screen || 'home').trim().slice(0, 40),
+    subject: (input.subject || '').trim().slice(0, 80),
+    academicLevel: (input.academicLevel || '').trim().slice(0, 40),
+    details: (input.details || '').trim().slice(0, 400),
+    device: detectDeviceLabel().slice(0, 40),
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'activityLogs', id), payload);
+  } catch {
+    // Activity tracking must never block or disrupt student UX
+  }
+}
+
+export async function adminListRecentActivityLogs(maxCount = 200): Promise<ActivityLog[]> {
+  const path = 'activityLogs';
+  try {
+    const q = query(
+      collection(db, 'activityLogs'),
+      orderBy('createdAt', 'desc'),
+      limit(Math.min(maxCount, 300)),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map(mapActivityLogDoc);
+  } catch {
+    try {
+      const fallbackQ = query(collection(db, 'activityLogs'), limit(Math.min(maxCount, 300)));
+      const snap = await getDocs(fallbackQ);
+      return snap.docs
+        .map(mapActivityLogDoc)
+        .sort((a, b) => (b.createdAtIso || '').localeCompare(a.createdAtIso || ''));
+    } catch (innerErr) {
+      handleFirestoreError(innerErr, OperationType.LIST, path);
+    }
+  }
+}
+
+export function adminSubscribeActivityLogs(
+  onUpdate: (logs: ActivityLog[]) => void,
+  onError?: (err: Error) => void,
+  maxCount = 200,
+): () => void {
+  const safeLimit = Math.min(maxCount, 250);
+  const q = query(
+    collection(db, 'activityLogs'),
+    orderBy('createdAt', 'desc'),
+    limit(safeLimit),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onUpdate(snap.docs.map(mapActivityLogDoc));
+    },
+    (err) => {
+      // Fallback without orderBy if index isn't ready yet
+      const fallbackQ = query(collection(db, 'activityLogs'), limit(safeLimit));
+      getDocs(fallbackQ)
+        .then((snap) => {
+          onUpdate(
+            snap.docs
+              .map(mapActivityLogDoc)
+              .sort((a, b) => (b.createdAtIso || '').localeCompare(a.createdAtIso || '')),
+          );
+        })
+        .catch(() => {
+          onError?.(err instanceof Error ? err : new Error('Unable to stream activity logs.'));
+        });
+    },
+  );
+}
+
+export async function adminListUserStudyHistory(uid: string): Promise<StudyHistoryEntry[]> {
+  return listUserStudyHistory(uid);
+}
+
+function mapActivityLogDoc(d: { id: string; data: () => Record<string, unknown> }): ActivityLog {
+  const data = d.data();
+  return {
+    id: String(data.id || d.id),
+    userId: String(data.userId || ''),
+    userEmail: String(data.userEmail || ''),
+    userNickname: String(data.userNickname || 'Student'),
+    action: (data.action as ActivityAction) || 'view_screen',
+    screen: String(data.screen || 'home'),
+    subject: String(data.subject || ''),
+    academicLevel: String(data.academicLevel || ''),
+    details: String(data.details || ''),
+    device: String(data.device || 'Web App'),
+    createdAtIso: toIsoString(data.createdAt),
+  };
 }
 
 function mapExamResultDoc(d: { id: string; data: () => Record<string, unknown> }): ExamResult {

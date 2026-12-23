@@ -231,6 +231,92 @@
         "items",
         "createdAt"
       ]
+    },
+    "ActivityLog": {
+      "title": "Activity Log",
+      "description": "Immutable student activity record tracking app opens, screens viewed, subjects opened, questions asked, video/voice playback, maps, and exam actions for admin visibility.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "userNickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "app_open",
+            "login",
+            "logout",
+            "view_screen",
+            "select_subject",
+            "ask_question",
+            "view_solution",
+            "play_video",
+            "play_voice",
+            "open_map",
+            "take_exam",
+            "submit_exam",
+            "update_profile",
+            "change_language",
+            "delete_history"
+          ]
+        },
+        "screen": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "academicLevel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "device": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "userEmail",
+        "userNickname",
+        "action",
+        "screen",
+        "subject",
+        "academicLevel",
+        "details",
+        "device",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -251,6 +337,12 @@
         "$ref": "#/entities/ExamResult"
       },
       "description": "Submitted student exam attempts, scores, and detailed answer reviews."
+    },
+    "/activityLogs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/ActivityLog"
+      },
+      "description": "Immutable student activity logs readable strictly by the verified admin account."
     }
   }
 }

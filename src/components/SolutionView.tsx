@@ -45,6 +45,7 @@ interface SolutionViewProps {
   onBack: () => void;
   onRetry: () => void;
   onTakeExam?: () => void;
+  onActivity?: (action: 'play_video' | 'play_voice', details?: string) => void;
 }
 
 export const SolutionView: React.FC<SolutionViewProps> = ({
@@ -55,6 +56,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
   onBack,
   onRetry,
   onTakeExam,
+  onActivity,
 }) => {
   const [activeTab, setActiveTab] = useState<'only' | 'steps'>('only');
   const [visibleCount, setVisibleCount] = useState(0);
@@ -436,9 +438,15 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                   isBuffering={isBuffering}
                   hasFinished={hasFinished}
                   audioNotice={audioNotice}
-                  onPlay={handlePlayOrResume}
+                  onPlay={() => {
+                    onActivity?.('play_video', solution.question.slice(0, 140));
+                    handlePlayOrResume();
+                  }}
                   onPause={handlePause}
-                  onReplay={handleReplay}
+                  onReplay={() => {
+                    onActivity?.('play_video', `Replay: ${solution.question.slice(0, 130)}`);
+                    handleReplay();
+                  }}
                   onJumpToLine={(idx) => playFromLine(idx)}
                   onCloseVideo={() => setVideoEnabled(false)}
                 />
@@ -490,7 +498,10 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                     ) : (
                       <button
                         type="button"
-                        onClick={handlePlayOrResume}
+                        onClick={() => {
+                          onActivity?.('play_voice', solution.question.slice(0, 140));
+                          handlePlayOrResume();
+                        }}
                         className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] text-white text-sm font-medium hover:bg-[#1E40AF] transition-colors cursor-pointer whitespace-nowrap"
                       >
                         <Play className="w-4 h-4" />
