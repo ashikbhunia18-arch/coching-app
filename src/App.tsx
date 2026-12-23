@@ -777,6 +777,7 @@ export default function App() {
     schoolName: string;
     academicLevel: AcademicLevel;
     stream: StreamType;
+    avatarDataUrl?: string | null;
   }) => {
     if (!fbUser) return;
     setSetupSaving(true);
@@ -794,6 +795,15 @@ export default function App() {
         preferredLanguage: language,
         loginTime,
       });
+      if (data.avatarDataUrl) {
+        try {
+          await saveUserAvatar(fbUser.uid, data.avatarDataUrl);
+          setAvatarUrl(data.avatarDataUrl);
+          saveStoredAvatar(fbUser.uid, data.avatarDataUrl);
+        } catch {
+          // Non-fatal: student can retry uploading avatar from Profile later
+        }
+      }
       setProfile(created);
       saveStoredProfile(created);
       setNeedsProfileSetup(false);

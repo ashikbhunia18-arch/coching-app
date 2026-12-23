@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
-import { BookOpen, Globe, Loader2 } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { BookOpen, Camera, Globe, Loader2, Trash2 } from 'lucide-react';
 import { ACADEMIC_LEVELS, LANGUAGES, STREAMS, TRACK_IMAGES } from '../data/curriculum';
+import { compressImageToAvatarDataUrl } from '../lib/avatar';
 import { AcademicLevel, StreamType } from '../types';
+import { UserAvatar } from './UserAvatar';
 
 interface LoginViewProps {
   language: string;
@@ -154,6 +156,7 @@ interface ProfileSetupViewProps {
     schoolName: string;
     academicLevel: AcademicLevel;
     stream: StreamType;
+    avatarDataUrl?: string | null;
   }) => Promise<void>;
   saving: boolean;
   error: string | null;
@@ -161,6 +164,7 @@ interface ProfileSetupViewProps {
 
 export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
   email,
+  language,
   onSubmit,
   saving,
   error,
@@ -170,9 +174,40 @@ export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
   const [schoolName, setSchoolName] = useState('');
   const [academicLevel, setAcademicLevel] = useState<AcademicLevel | ''>('');
   const [stream, setStream] = useState<StreamType | ''>('');
+  const [avatarDataUrl, setAvatarDataUrl] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const isBn = language === 'bn';
+  const isHi = language === 'hi';
   const needsStream = academicLevel === 'Class 11' || academicLevel === 'Class 12';
+
+  const handlePhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setAvatarBusy(true);
+    setAvatarError(null);
+    try {
+      const dataUrl = await compressImageToAvatarDataUrl(file);
+      setAvatarDataUrl(dataUrl);
+    } catch (err) {
+      setAvatarError(
+        err instanceof Error
+          ? err.message
+          : isBn
+            ? 'ছবিটি আপলোড করা যায়নি।'
+            : isHi
+              ? 'फ़ोटो अपलोड नहीं हो सकी।'
+              : 'Could not upload profile photo.',
+      );
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -204,6 +239,7 @@ export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
       schoolName: schoolName.trim(),
       academicLevel,
       stream: needsStream ? (stream as StreamType) : 'None',
+      avatarDataUrl,
     });
   };
 
@@ -221,8 +257,7 @@ export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
               VidyaPath
             </span>
           </div>
-          <p className="text-sm font-medium text-[#1D4ED8]">One-time setup</p>
-          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-slate-900">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
             Complete your student profile
           </h1>
           <p className="mt-2 text-sm text-slate-600">
@@ -231,6 +266,99 @@ export const ProfileSetupView: React.FC<ProfileSetupViewProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Optional Profile Picture Picker */}
+          <div className="flex items-center gap-4 pb-5 border-b border-slate-100">
+            <div className="relative shrink-0">
+              <UserAvatar
+                src={avatarDataUrl}
+                name={nickname}
+                email={email}
+                sizeClass="w-16 h-16 sm:w-18 sm:h-18"
+                textClass="text-xl"
+                className="ring-2 ring-slate-100"
+              />
+              <button
+                type="button"
+                disabled={avatarBusy || saving}
+                onClick={() => fileInputRef.current?.click()}
+                aria-label={isBn ? 'প্রোফাইল ছবি যোগ করো' : isHi ? 'प्रोफ़ाइल फ़ोटो जोड़ें' : 'Upload profile photo'}
+                className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-[#1D4ED8] text-white border-2 border-white flex items-center justify-center shadow-sm hover:bg-[#1E40AF] transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {avatarBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" />
+                )}
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/*"
+                onChange={handlePhotoSelected}
+                className="hidden"
+              />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-slate-800">
+                {isBn
+                  ? 'প্রোফাইল ছবি (ঐচ্ছিক)'
+                  : isHi
+                    ? 'प्रोफ़ाइल फ़ोटो (वैकल्पिक)'
+                    : 'Profile Photo (Optional)'}
+              </p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={avatarBusy || saving}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-800 hover:bg-slate-200 transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>
+                    {avatarDataUrl
+                      ? isBn
+                        ? 'ছবি পরিবর্তন'
+                        : isHi
+                          ? 'फ़ोटो बदलें'
+                          : 'Change Photo'
+                      : isBn
+                        ? 'ছবি যোগ করো'
+                        : isHi
+                          ? 'फ़ोटो चुनें'
+                          : 'Upload Photo'}
+                  </span>
+                </button>
+                {avatarDataUrl && (
+                  <button
+                    type="button"
+                    disabled={avatarBusy || saving}
+                    onClick={() => {
+                      setAvatarDataUrl(null);
+                      setAvatarError(null);
+                    }}
+                    className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-red-200 bg-red-50 text-xs font-semibold text-red-700 hover:bg-red-100 transition-colors disabled:opacity-60 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{isBn ? 'মুছে ফেলো' : isHi ? 'हटाएं' : 'Remove'}</span>
+                  </button>
+                )}
+              </div>
+              {avatarError ? (
+                <p role="alert" className="mt-1.5 text-xs text-red-600">
+                  {avatarError}
+                </p>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  {isBn
+                    ? 'JPG, PNG বা WebP — স্বয়ংক্রিয়ভাবে ক্রপ ও ছোট করে সেভ হবে।'
+                    : isHi
+                      ? 'JPG, PNG या WebP — अपने आप क्रॉप व रिसाइज़ होकर सेव होगी।'
+                      : 'JPG, PNG, or WebP — auto-cropped and resized cleanly.'}
+                </p>
+              )}
+            </div>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
               <label htmlFor="setup-nickname" className="block text-sm font-medium text-slate-800 mb-1.5">
