@@ -157,6 +157,26 @@ function isCapacitorWebView(): boolean {
   );
 }
 
+function isIOSStandalone(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const isIOS = /iPad|iPhone|iPod/.test(ua);
+  const standalone =
+    (navigator as { standalone?: boolean }).standalone === true ||
+    window.matchMedia?.('(display-mode: standalone)').matches === true;
+  return isIOS && standalone;
+}
+
+function centerPopupFeatures(width = 500, height = 620): string {
+  const sx = typeof window.screenX === 'number' ? window.screenX : 0;
+  const sy = typeof window.screenY === 'number' ? window.screenY : 0;
+  const ow = typeof window.outerWidth === 'number' && window.outerWidth > 0 ? window.outerWidth : 1024;
+  const oh = typeof window.outerHeight === 'number' && window.outerHeight > 0 ? window.outerHeight : 768;
+  const left = Math.max(0, Math.round(sx + (ow - width) / 2));
+  const top = Math.max(0, Math.round(sy + (oh - height) / 2));
+  return `width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,location=yes,status=no,resizable=yes,scrollbars=yes`;
+}
+
 function getAuthErrorCode(err: unknown): string {
   return err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
 }
@@ -170,10 +190,10 @@ function mapGoogleAuthError(err: unknown): string {
       return 'Another sign-in window is already open or cancelled. Close any extra popup and try again. (auth/cancelled-popup-request)';
     case 'auth/popup-blocked':
       return isCapacitorWebView()
-        ? 'Android WebView blocks Google Sign-In popups. Open https://coching-app-tawny.vercel.app in Chrome (or install the VidyaPath web/TWA app) to sign in with Google.'
-        : 'Chrome/Browser blocked the Google Sign-In popup. Check Chrome Settings → Privacy and security → Site settings → Pop-ups and redirects → Allow this site (or temporarily disable popup/ad blocker extensions), then click Continue with Google again. (auth/popup-blocked)';
+        ? 'Android WebView blocks Google Sign-In popups. Open https://coching-app-tawny.vercel.app in a regular browser to sign in with Google.'
+        : 'Your browser blocked the Google Sign-In popup. Please allow pop-ups for this site in your browser settings (Chrome, Edge, Firefox, Safari, or Brave) or pause popup/ad-blocker extensions, then click Continue with Google again. (auth/popup-blocked)';
     case 'auth/operation-not-supported-in-this-environment':
-      return 'Google Sign-In is blocked in this browser mode (e.g. strict privacy or WebView). Open this link directly in regular Chrome or Edge. (auth/operation-not-supported-in-this-environment)';
+      return 'Google Sign-In is blocked in this browser mode (e.g. strict privacy or WebView). Open this link in a regular browser window. (auth/operation-not-supported-in-this-environment)';
     case 'auth/unauthorized-domain': {
       const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
       return `Domain "${host}" is not authorized in Firebase Console. Add "${host}" under Authentication → Settings → Authorized domains. (auth/unauthorized-domain)`;
@@ -217,6 +237,7 @@ export default function App() {
   const lastBackPressRef = useRef<number>(0);
   const skipNextPopRef = useRef<boolean>(false);
   const skipPopTimerRef = useRef<number | null>(null);
+  const loginInFlightRef = useRef<boolean>(false);
   const toastTimerRef = useRef<number | null>(null);
   const stackRef = useRef<RouteState[]>(routeStack);
   stackRef.current = routeStack;
@@ -635,10 +656,87 @@ export default function App() {
   const handleGoogleLogin = async () => {
     if (isCapacitorWebView()) {
       setAuthError(
-        'Google Sign-In cannot open inside an Android WebView APK (Chrome shows "The requested action is invalid."). Open VidyaPath in Chrome or install the TWA app from https://coching-app-tawny.vercel.app to sign in with Google.',
+        'Google Sign-In cannot open inside an Android WebView APK (Chrome shows "The requested action is invalid."). Open https://coching-app-tawny.vercel.app in a regular browser to sign in with Google.',
       );
       return;
     }
+    if (loginInFlightRef.current) return;
+
+    // Open popup synchronously inside the direct click/tap gesture so Safari,
+    // Firefox, Edge, Brave, Opera, and Chrome do not block it after Firebase's
+    // internal async auth iframe/config awaits.
+    let preOpened: Window | null = null;
+    let origOpen: typeof window.open | null = null;
+    let wrappedOpen: typeof window.open | null = null;
+    let safetyTimer: number | null = null;
+    let consumed = false;
+
+    const restoreWindowOpen = () => {
+      if (safetyTimer !== null) {
+        window.clearTimeout(safetyTimer);
+        safetyTimer = null;
+      }
+      if (origOpen && wrappedOpen && window.open === wrappedOpen) {
+        window.open = origOpen;
+      }
+    };
+
+    if (!isIOSStandalone()) {
+      try {
+        preOpened = window.open('', 'vidyapath_google_auth', centerPopupFeatures());
+      } catch {
+        preOpened = null;
+      }
+
+      if (!preOpened) {
+        setAuthError(mapGoogleAuthError({ code: 'auth/popup-blocked' }));
+        return;
+      }
+
+      try {
+        const doc = preOpened.document;
+        doc.title = 'VidyaPath — Google Sign-In';
+        if (doc.body) {
+          doc.body.style.fontFamily = 'system-ui, -apple-system, sans-serif';
+          doc.body.style.display = 'flex';
+          doc.body.style.alignItems = 'center';
+          doc.body.style.justifyContent = 'center';
+          doc.body.style.minHeight = '100vh';
+          doc.body.style.margin = '0';
+          doc.body.style.background = '#F7F8FA';
+          doc.body.style.color = '#334155';
+          doc.body.style.fontSize = '15px';
+          doc.body.textContent = 'Connecting to Google Sign-In...';
+        }
+      } catch {
+        // Ignore cross-origin styling errors
+      }
+
+      origOpen = window.open.bind(window);
+      wrappedOpen = ((url?: string | URL, target?: string, features?: string) => {
+        if (!consumed && preOpened && !preOpened.closed) {
+          const urlStr =
+            typeof url === 'string' ? url : url instanceof URL ? url.toString() : '';
+          if (urlStr) {
+            consumed = true;
+            restoreWindowOpen();
+            try {
+              preOpened.location.replace(urlStr);
+              preOpened.focus();
+            } catch {
+              // Ignore focus errors in strict browsers
+            }
+            return preOpened;
+          }
+        }
+        restoreWindowOpen();
+        return origOpen ? origOpen(url, target, features) : null;
+      }) as typeof window.open;
+      window.open = wrappedOpen;
+      safetyTimer = window.setTimeout(restoreWindowOpen, 10_000);
+    }
+
+    loginInFlightRef.current = true;
     setAuthLoading(true);
     setAuthError(null);
     try {
@@ -650,6 +748,15 @@ export default function App() {
     } catch (err) {
       setAuthError(mapGoogleAuthError(err));
     } finally {
+      restoreWindowOpen();
+      if (!consumed && preOpened && !preOpened.closed) {
+        try {
+          preOpened.close();
+        } catch {
+          // Ignore close errors
+        }
+      }
+      loginInFlightRef.current = false;
       setAuthLoading(false);
     }
   };
