@@ -191,7 +191,7 @@ function mapGoogleAuthError(err: unknown): string {
     case 'auth/popup-blocked':
       return isCapacitorWebView()
         ? 'Android WebView blocks Google Sign-In popups. Open https://coching-app-tawny.vercel.app in a regular browser to sign in with Google.'
-        : 'Your browser blocked the Google Sign-In popup. Please allow pop-ups for this site in your browser settings (Chrome, Edge, Firefox, Safari, or Brave) or pause popup/ad-blocker extensions, then click Continue with Google again. (auth/popup-blocked)';
+        : 'Your browser blocked the Google Sign-In popup. In JioSphere, click the green shield (Ad-block) icon at the top right and turn it off for this site — or allow pop-ups in browser settings (Chrome, Edge, Firefox, Safari, Brave) — then click Continue with Google again. (auth/popup-blocked)';
     case 'auth/operation-not-supported-in-this-environment':
       return 'Google Sign-In is blocked in this browser mode (e.g. strict privacy or WebView). Open this link in a regular browser window. (auth/operation-not-supported-in-this-environment)';
     case 'auth/unauthorized-domain': {
@@ -686,6 +686,16 @@ export default function App() {
         preOpened = window.open('', 'vidyapath_google_auth', centerPopupFeatures());
       } catch {
         preOpened = null;
+      }
+
+      // Some browsers (e.g. JioSphere, Brave, Opera) block sized popup windows
+      // while allowing a standard tab opened synchronously from a user click.
+      if (!preOpened) {
+        try {
+          preOpened = window.open('', 'vidyapath_google_auth');
+        } catch {
+          preOpened = null;
+        }
       }
 
       if (!preOpened) {
