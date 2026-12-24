@@ -19,6 +19,10 @@ import {
 } from 'lucide-react';
 import { Explainer3DCanvas } from './three/Explainer3DCanvas';
 import type { DiagramTheme } from './three/types';
+import { apiUrl } from '../lib/api';
+import { buildFallbackStoryboard, type VideoSceneBeat } from '../types/videoStoryboard';
+
+const storyboardClientCache = new Map<string, VideoSceneBeat[]>();
 
 interface SolutionVideoPlayerProps {
   question: string;
@@ -28,6 +32,7 @@ interface SolutionVideoPlayerProps {
   languageNativeLabel: string;
   dir?: 'ltr' | 'rtl';
   activeLineIdx: number;
+  stepProgressOverride?: number | null;
   visibleCount: number;
   isPlaying: boolean;
   isPaused: boolean;
@@ -1613,6 +1618,7 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
   languageNativeLabel,
   dir = 'ltr',
   activeLineIdx,
+  stepProgressOverride = null,
   visibleCount,
   isPlaying,
   isPaused,
@@ -1648,6 +1654,62 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
   );
   const isWhiteboardMode = theme === 'math_whiteboard';
   const is3DMode = !isWhiteboardMode && !webglFallback;
+
+  // Instant narration-synced storyboard (immediately active from ms 1; upgraded by AI /api/video-plan)
+  const fallbackBeats = useMemo(
+    () => buildFallbackStoryboard(subject, question, steps),
+    [subject, question, steps],
+  );
+  const [aiBeats, setAiBeats] = useState<VideoSceneBeat[] | null>(null);
+  const storyboard =
+    aiBeats && aiBeats.length === steps.length ? aiBeats : fallbackBeats;
+
+  useEffect(() => {
+    if (isWhiteboardMode || steps.length === 0) {
+      setAiBeats(null);
+      return;
+    }
+    const cacheKey = `${languageCode}|${subject}|${question}|${steps.join('\n')}`;
+    const cached = storyboardClientCache.get(cacheKey);
+    if (cached) {
+      setAiBeats(cached);
+      return;
+    }
+
+    setAiBeats(null);
+    let cancelled = false;
+    fetch(apiUrl('/api/video-plan'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subject,
+        question,
+        steps,
+        languageCode,
+      }),
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data = (await res.json()) as { beats?: VideoSceneBeat[] };
+        return Array.isArray(data?.beats) && data.beats.length > 0 ? data.beats : null;
+      })
+      .then((beats) => {
+        if (cancelled || !beats) return;
+        if (storyboardClientCache.size >= 40) {
+          const oldest = storyboardClientCache.keys().next().value;
+          if (oldest) storyboardClientCache.delete(oldest);
+        }
+        storyboardClientCache.set(cacheKey, beats);
+        setAiBeats(beats);
+      })
+      .catch(() => {
+        // Fallback storyboard stays active seamlessly
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isWhiteboardMode, languageCode, subject, question, steps]);
 
   // Estimate per-step playback durations from character length so the timeline moves naturally
   const { stepDurations, stepStartTimes, totalDuration } = useMemo(() => {
@@ -1753,11 +1815,16 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
 
   const stepStartForPreview = stepStartTimes[previewStepIdx] ?? 0;
   const stepDurForPreview = stepDurations[previewStepIdx] ?? 1;
-  const stepProgress = hasFinished
+  const clockStepProgress = hasFinished
     ? 1
     : !hasStartedOnce
       ? 0
       : Math.max(0, Math.min(1, (effectiveSec - stepStartForPreview) / stepDurForPreview));
+  const stepProgress =
+    !isScrubbing && isPlaying && stepProgressOverride !== null && stepProgressOverride !== undefined
+      ? Math.max(0, Math.min(1, stepProgressOverride))
+      : clockStepProgress;
+  const activeBeat = storyboard[previewStepIdx] || storyboard[0];
 
   const progressPct = hasFinished
     ? 100
@@ -1977,6 +2044,8 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
                 stepIdx={previewStepIdx}
                 totalSteps={safeTotal}
                 isPlaying={isPlaying && !isScrubbing}
+                stepProgress={stepProgress}
+                beat={activeBeat}
                 onDoubleTapSide={(side) => {
                   if (!hasStartedOnce) return;
                   handleSkipBy(side === 'right' ? 5 : -5);
@@ -2167,6 +2236,32 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
               className="vp-timeline-range relative z-10 w-full h-6"
             />
           </div>
+
+          {/* Clickable scene-beat chapter pills so students can see & jump between narration-synced shots */}
+          {is3DMode && storyboard.length > 1 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 pt-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {storyboard.map((b, idx) => {
+                const isActive = idx === previewStepIdx;
+                return (
+                  <button
+                    key={`${b.stepIndex}_${b.sceneTitle}`}
+                    type="button"
+                    onClick={() => jumpToTimestamp(stepStartTimes[idx] ?? 0)}
+                    className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium border transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                    }`}
+                  >
+                    <span className="font-mono text-[9px] opacity-80">
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
+                    <span className="max-w-[110px] truncate">{b.sceneTitle}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">

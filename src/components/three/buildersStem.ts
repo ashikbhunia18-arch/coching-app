@@ -94,11 +94,12 @@ export function buildTrigScene(): SceneBuildResult {
       { pos: [1.3, 0.35, 4.3], target: [0.15, -0.1, 0] },
       { pos: [0.85, 0.95, 4.6], target: [0.1, 0, 0] },
     ],
-    update: (elapsed, phase) => {
-      root.rotation.y = Math.sin(elapsed * 0.45) * 0.26;
-      const pGlow = phase === 0 || phase === 2 ? 1.1 : 0.25;
-      const bGlow = phase === 1 || phase === 2 ? 1.1 : 0.25;
-      const hGlow = phase === 0 || phase === 1 || phase === 3 ? 1.1 : 0.25;
+    update: (elapsed, phase, _isPlaying, beatProgress = 0.5, beat) => {
+      root.rotation.y = Math.sin(elapsed * 0.45 + beatProgress * 0.8) * 0.28;
+      const hl = (beat?.highlightLabel || '').toLowerCase();
+      const pGlow = /sin|tan|opp|p\b|লম্ব|संब/.test(hl) || phase === 0 || phase === 2 ? 1.25 : 0.22;
+      const bGlow = /cos|tan|adj|b\b|ভূমি|आधार/.test(hl) || phase === 1 || phase === 2 ? 1.25 : 0.22;
+      const hGlow = /sin|cos|hyp|h\b|অতিভুজ|कर्ण/.test(hl) || phase === 0 || phase === 1 || phase === 3 ? 1.25 : 0.22;
       pMat.emissiveIntensity = pGlow;
       bMat.emissiveIntensity = bGlow;
       hMat.emissiveIntensity = hGlow;
@@ -233,15 +234,16 @@ export function buildGraphScene(isEcon = false): SceneBuildResult {
       { pos: [-1.4, 0.85, 4.5], target: [0, 0, 0] },
       { pos: [0.25, 1.7, 4.6], target: [0, 0, 0] },
     ],
-    update: (elapsed, phase, isPlaying) => {
+    update: (elapsed, phase, isPlaying, beatProgress = 0.5, beat) => {
       if (isEcon && curve2) {
-        curve1.getPointAt(0.5, tracer.position);
-        tracer.scale.setScalar(phase >= 2 ? 1.2 + Math.sin(elapsed * 4) * 0.18 : 0.9);
+        const u = beat?.visualMode === 'flow_transport' ? beatProgress : 0.5;
+        curve1.getPointAt(Math.min(0.98, Math.max(0.02, u)), tracer.position);
+        tracer.scale.setScalar(phase >= 2 ? 1.25 + Math.sin(elapsed * 4) * 0.18 : 0.95);
       } else {
-        const u = isPlaying ? (elapsed * 0.25) % 1 : Math.min(1, (phase + 0.4) / 4);
+        const u = isPlaying ? Math.min(0.99, Math.max(0.01, beatProgress)) : Math.min(1, (phase + 0.4) / 4);
         curve1.getPointAt(u, tracer.position);
       }
-      root.rotation.y = Math.sin(elapsed * 0.35) * 0.18;
+      root.rotation.y = Math.sin(elapsed * 0.35 + beatProgress * 0.6) * 0.22;
     },
   };
 }
@@ -298,14 +300,14 @@ export function buildOpticsScene(): SceneBuildResult {
       { pos: [1.9, 0.75, 4.1], target: [0.65, 0, 0] },
       { pos: [0.5, 1.35, 4.8], target: [0, 0, 0] },
     ],
-    update: (elapsed, phase, isPlaying) => {
-      const u = isPlaying ? (elapsed * 0.55) % 1 : 0.45;
+    update: (elapsed, phase, isPlaying, beatProgress = 0.5) => {
+      const u = isPlaying ? (beatProgress * 0.85 + (elapsed * 0.15) % 0.15) % 1 : 0.45;
       const x = THREE.MathUtils.lerp(-2.2, 1.55, u);
       const yAbs = x < 0 ? topY : THREE.MathUtils.lerp(topY, 0, x / 1.55);
       photonT.position.set(x, yAbs, 0);
       photonB.position.set(x, -yAbs, 0);
-      fOrb.scale.setScalar(phase >= 2 ? 1.15 + Math.sin(elapsed * 5) * 0.2 : 0.9);
-      root.rotation.y = Math.sin(elapsed * 0.35) * 0.16;
+      fOrb.scale.setScalar(phase >= 2 ? 1.2 + Math.sin(elapsed * 5) * 0.2 : 0.9);
+      root.rotation.y = Math.sin(elapsed * 0.35) * 0.2;
     },
   };
 }
@@ -465,12 +467,16 @@ export function buildMechanicsScene(): SceneBuildResult {
       { pos: [1.9, 1.25, 4.1], target: [0, -0.1, 0] },
       { pos: [0, 1.5, 5.0], target: [0, 0, 0] },
     ],
-    update: (elapsed, phase, isPlaying) => {
-      const u = isPlaying ? (Math.sin(elapsed * 1.15) + 1) / 2 : 0.35 + phase * 0.14;
+    update: (elapsed, phase, isPlaying, beatProgress = 0.5, beat) => {
+      const u = isPlaying
+        ? beat?.visualMode === 'force_mechanism'
+          ? beatProgress
+          : (Math.sin(elapsed * 1.15) + 1) / 2
+        : 0.35 + phase * 0.14;
       const x = THREE.MathUtils.lerp(-0.95, 0.95, u);
       const y = THREE.MathUtils.lerp(-0.56, 0.33, u);
       blockGroup.position.set(x, y, 0);
-      root.rotation.y = Math.sin(elapsed * 0.3) * 0.16;
+      root.rotation.y = Math.sin(elapsed * 0.3) * 0.18;
     },
   };
 }
@@ -567,13 +573,22 @@ export function buildReactionScene(): SceneBuildResult {
       { pos: [-1.1, 0.55, 3.9], target: [0, 0, 0] },
       { pos: [0, 0.3, 4.5], target: [0, 0, 0] },
     ],
-    update: (elapsed, phase) => {
-      const dist = phase === 0 ? 1.35 : phase === 1 ? 0.62 : phase === 2 ? 0.38 : 0.34;
-      molA.position.x = THREE.MathUtils.lerp(molA.position.x, -dist, 0.08);
-      molB.position.x = THREE.MathUtils.lerp(molB.position.x, dist, 0.08);
-      halo.rotation.x = elapsed * 1.1;
-      halo.rotation.y = elapsed * 0.7;
-      halo.scale.setScalar(phase === 1 ? 1.18 + Math.sin(elapsed * 5) * 0.1 : 0.82);
+    update: (elapsed, phase, _isPlaying, beatProgress = 0.5, beat) => {
+      const isMorph = beat?.visualMode === 'morph_transform';
+      const dist = isMorph
+        ? THREE.MathUtils.lerp(1.25, 0.32, beatProgress)
+        : phase === 0
+          ? 1.35
+          : phase === 1
+            ? 0.62
+            : phase === 2
+              ? 0.38
+              : 0.34;
+      molA.position.x = THREE.MathUtils.lerp(molA.position.x, -dist, 0.1);
+      molB.position.x = THREE.MathUtils.lerp(molB.position.x, dist, 0.1);
+      halo.rotation.x = elapsed * 1.25;
+      halo.rotation.y = elapsed * 0.85;
+      halo.scale.setScalar(phase === 1 || isMorph ? 1.2 + Math.sin(elapsed * 5) * 0.12 : 0.82);
     },
   };
 }

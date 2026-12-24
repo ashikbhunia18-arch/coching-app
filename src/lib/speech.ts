@@ -12,6 +12,7 @@ import { apiUrl } from './api';
 
 export interface SpeechQueueCallbacks {
   onStepStart: (stepIndex: number) => void;
+  onStepProgress?: (stepIndex: number, progress: number) => void;
   onBufferingChange?: (buffering: boolean) => void;
   onNotice?: (message: string | null) => void;
   onComplete: () => void;
@@ -571,7 +572,7 @@ export function speakStepsQueued(
       audio.src = url;
       audio.currentTime = 0;
 
-      // Sync step highlighting proportionally as the continuous voice speaks across merged steps
+      // Sync step highlighting & exact intra-step 3D animation progress directly to real voice audio
       audio.ontimeupdate = () => {
         if (token !== activeToken || !queueActive) return;
         const dur = audio.duration;
@@ -580,6 +581,9 @@ export function speakStepsQueued(
         for (const seg of chunk.segments) {
           if (progress >= seg.startRatio && progress < seg.endRatio) {
             reportStep(seg.stepIndex);
+            const segSpan = Math.max(0.001, seg.endRatio - seg.startRatio);
+            const segProg = Math.min(1, Math.max(0, (progress - seg.startRatio) / segSpan));
+            callbacks.onStepProgress?.(seg.stepIndex, segProg);
             break;
           }
         }

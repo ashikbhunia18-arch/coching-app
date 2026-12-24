@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { VideoSceneBeat } from '../../types/videoStoryboard';
 
 export type DiagramTheme =
   | 'bio_notochord'
@@ -47,7 +48,13 @@ export interface SceneBuildResult {
   root: THREE.Group;
   labels: LabelAnchor[];
   cameraShots: CameraShot[];
-  update: (elapsed: number, phase: number, isPlaying: boolean) => void;
+  update: (
+    elapsed: number,
+    phase: number,
+    isPlaying: boolean,
+    beatProgress?: number,
+    beat?: VideoSceneBeat,
+  ) => void;
   disposeExtras?: () => void;
 }
 

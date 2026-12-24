@@ -75,6 +75,7 @@ let cachedAudioAi: GoogleGenAI | null = null;
 // In-memory TTS cache (saves quota & makes replays instant) and 429 cooldown tracker
 const ttsCache = new Map<string, { audioBase64: string; mimeType: string; speechLang: string }>();
 const ttsModelCooldownUntil = new Map<string, number>();
+const videoPlanCache = new Map<string, Record<string, unknown>>();
 
 function getAiClients(): { ai: GoogleGenAI; audioAi: GoogleGenAI } {
   const apiKey = process.env.GEMINI_API_KEY || '';
@@ -802,6 +803,303 @@ export async function handleTts(rawBody: unknown): Promise<HandlerResult> {
     throw lastErr || new Error('All TTS models failed.');
   } catch (err) {
     console.error('Error in /api/tts:', err);
+    return formatApiError(err);
+  }
+}
+
+const VALID_VISUAL_MODES = new Set([
+  'hero_reveal',
+  'xray_cutaway',
+  'closeup_focus',
+  'flow_transport',
+  'force_mechanism',
+  'morph_transform',
+  'compare_split',
+  'cycle_ring',
+  'formula_showcase',
+  'summary_card',
+]);
+
+const VALID_CAMERA_PRESETS = new Set([
+  'wide_establish',
+  'close_right',
+  'close_left',
+  'top_overview',
+  'low_hero',
+  'orbit_sweep',
+  'side_profile',
+]);
+
+const VALID_ACCENTS = new Set(['cyan', 'blue', 'amber', 'emerald', 'coral', 'indigo']);
+const VALID_SLOTS = new Set(['top_left', 'top_right', 'mid_left', 'mid_right', 'bottom']);
+const VALID_MOODS = new Set(['intro', 'explain', 'action', 'transform', 'compare', 'summary']);
+
+export async function handleVideoPlan(rawBody: unknown): Promise<HandlerResult> {
+  try {
+    const body = parseRequestBody(rawBody);
+    const subject = sanitizeString(body.subject, 80);
+    const question = sanitizeString(body.question, 1000);
+    const languageCode = sanitizeString(body.languageCode, 10).toLowerCase() || 'en';
+    const rawSteps = Array.isArray(body.steps) ? body.steps : [];
+    const steps = rawSteps
+      .map((s) => sanitizeString(s, 1200))
+      .filter((s) => s.length > 0)
+      .slice(0, 20);
+
+    if (!subject || steps.length === 0) {
+      return {
+        status: 400,
+        payload: { error: 'Please provide subject and explanation steps.' },
+      };
+    }
+
+    const cacheKey = `${languageCode}|${subject}|${question}|${steps.join('\n')}`;
+    const cached = videoPlanCache.get(cacheKey);
+    if (cached) {
+      return { status: 200, payload: cached };
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      return {
+        status: 500,
+        payload: { error: 'GEMINI_API_KEY is not configured.' },
+      };
+    }
+
+    const { ai } = getAiClients();
+
+    const numberedLines = steps.map((line, i) => `${i}: ${line}`).join('\n');
+    const systemInstruction = [
+      `You are a 3D scientific explainer video director (like premium NEET/JEE 3D medical animations).`,
+      `Your job is to create ONE distinct visual scene beat for EVERY spoken narration line (stepIndex 0 to ${steps.length - 1}) so the video dynamically changes shots, cutaways, arrows, morphs, comparison cards, and floating labels strictly in sync with what the narrator is saying on that EXACT line.`,
+      `Rules:`,
+      `1. Return EXACTLY ${steps.length} beats in order (stepIndex 0..${steps.length - 1}).`,
+      `2. NEVER repeat the exact same "visualMode" or "cameraPreset" on two consecutive lines!`,
+      `3. Line 0 should normally be "hero_reveal" ("wide_establish"). Final line (if >= 3 lines) should normally be "summary_card" ("low_hero").`,
+      `4. Choose visualMode based strictly on what that spoken line says:`,
+      `   - "xray_cutaway": when describing internal parts, inside/beneath/dorsal/ventral/core/hollow structure.`,
+      `   - "closeup_focus": when zooming into one specific organ, term, component, or angle.`,
+      `   - "flow_transport": when describing movement, current, rays, signals, rain/wind, blood, energy, inputs->outputs.`,
+      `   - "force_mechanism": when describing support, flexibility, bending, axial strength, pressure, force, friction, protection.`,
+      `   - "morph_transform": when describing replacement, evolution, conversion, division, reaction product, or before->after (fill compareLeft/compareRight!).`,
+      `   - "compare_split": when comparing two concepts, differences, or pros/cons (fill compareLeft/compareRight!).`,
+      `   - "cycle_ring": when describing repeating steps, stages, orbits, layers, or ecosystems (fill stageNodes with 3 short titles!).`,
+      `   - "formula_showcase": when introducing an equation, law, or ratio (fill formula!).`,
+      `5. Keep "sceneTitle" ultra-crisp (2 to 4 short words) and "highlightLabel" ultra-crisp (1 to 3 words) in the SAME language as the narration lines (or standard scientific terms/symbols).`,
+      `6. "cutawayOpacity": float 0.18 to 0.90 (0.20–0.32 for X-ray internal reveals, 0.78–0.90 for hero exterior shots).`,
+      `7. Provide 1 to 3 ultra-short "callouts" per line (2–3 words each) strictly naming what that spoken line talks about right now.`,
+    ].join('\n');
+
+    const interaction = await callGeminiWithRetry(() =>
+      ai.interactions.create({
+        model: FAST_MODEL,
+        input: `Subject: ${subject}\nQuestion: ${question}\nNarration Lines:\n${numberedLines}`,
+        system_instruction: systemInstruction,
+        store: false,
+        generation_config: {
+          thinking_level: 'minimal',
+        },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              beats: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    stepIndex: { type: 'integer' },
+                    visualMode: {
+                      type: 'string',
+                      enum: [
+                        'hero_reveal',
+                        'xray_cutaway',
+                        'closeup_focus',
+                        'flow_transport',
+                        'force_mechanism',
+                        'morph_transform',
+                        'compare_split',
+                        'cycle_ring',
+                        'formula_showcase',
+                        'summary_card',
+                      ],
+                    },
+                    sceneTitle: { type: 'string' },
+                    cameraPreset: {
+                      type: 'string',
+                      enum: [
+                        'wide_establish',
+                        'close_right',
+                        'close_left',
+                        'top_overview',
+                        'low_hero',
+                        'orbit_sweep',
+                        'side_profile',
+                      ],
+                    },
+                    highlightLabel: { type: 'string' },
+                    accentColor: {
+                      type: 'string',
+                      enum: ['cyan', 'blue', 'amber', 'emerald', 'coral', 'indigo'],
+                    },
+                    cutawayOpacity: { type: 'number' },
+                    callouts: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          text: { type: 'string' },
+                          slot: {
+                            type: 'string',
+                            enum: ['top_left', 'top_right', 'mid_left', 'mid_right', 'bottom'],
+                          },
+                          bracket: { type: 'boolean' },
+                        },
+                        required: ['text', 'slot'],
+                      },
+                    },
+                    compareLeft: {
+                      type: 'object',
+                      properties: {
+                        title: { type: 'string' },
+                        detail: { type: 'string' },
+                      },
+                      required: ['title', 'detail'],
+                    },
+                    compareRight: {
+                      type: 'object',
+                      properties: {
+                        title: { type: 'string' },
+                        detail: { type: 'string' },
+                      },
+                      required: ['title', 'detail'],
+                    },
+                    formula: { type: 'string' },
+                    stageNodes: {
+                      type: 'array',
+                      items: { type: 'string' },
+                    },
+                    narrationMood: {
+                      type: 'string',
+                      enum: ['intro', 'explain', 'action', 'transform', 'compare', 'summary'],
+                    },
+                  },
+                  required: [
+                    'stepIndex',
+                    'visualMode',
+                    'sceneTitle',
+                    'cameraPreset',
+                    'highlightLabel',
+                    'accentColor',
+                    'cutawayOpacity',
+                    'callouts',
+                    'narrationMood',
+                  ],
+                },
+              },
+            },
+            required: ['beats'],
+          },
+        },
+      }),
+    );
+
+    const jsonStr = extractJsonText(interaction.output_text);
+    const parsed = JSON.parse(jsonStr) as { beats?: Array<Record<string, unknown>> };
+    const rawBeats = Array.isArray(parsed?.beats) ? parsed.beats : [];
+
+    const beats = rawBeats.slice(0, steps.length).map((b, idx) => {
+      const visualMode = VALID_VISUAL_MODES.has(String(b.visualMode))
+        ? String(b.visualMode)
+        : idx === 0
+          ? 'hero_reveal'
+          : 'xray_cutaway';
+      const cameraPreset = VALID_CAMERA_PRESETS.has(String(b.cameraPreset))
+        ? String(b.cameraPreset)
+        : 'wide_establish';
+      const accentColor = VALID_ACCENTS.has(String(b.accentColor))
+        ? String(b.accentColor)
+        : 'cyan';
+      const narrationMood = VALID_MOODS.has(String(b.narrationMood))
+        ? String(b.narrationMood)
+        : 'explain';
+      const rawOpacity = typeof b.cutawayOpacity === 'number' ? b.cutawayOpacity : 0.45;
+      const cutawayOpacity = Math.max(0.16, Math.min(0.95, rawOpacity));
+
+      const rawCallouts = Array.isArray(b.callouts) ? b.callouts : [];
+      const callouts = rawCallouts
+        .slice(0, 3)
+        .map((c, cIdx) => {
+          const rec = (c || {}) as Record<string, unknown>;
+          const text = sanitizeString(rec.text, 44);
+          const slot = VALID_SLOTS.has(String(rec.slot))
+            ? String(rec.slot)
+            : ['top_right', 'mid_left', 'bottom'][cIdx % 3];
+          return { text, slot, bracket: Boolean(rec.bracket) };
+        })
+        .filter((c) => c.text.length > 0);
+
+      const parseCard = (card: unknown) => {
+        if (!card || typeof card !== 'object') return undefined;
+        const r = card as Record<string, unknown>;
+        const title = sanitizeString(r.title, 28);
+        const detail = sanitizeString(r.detail, 64);
+        if (!title || !detail) return undefined;
+        return { title, detail };
+      };
+
+      const stageNodes = Array.isArray(b.stageNodes)
+        ? b.stageNodes
+            .map((n) => sanitizeString(n, 28))
+            .filter(Boolean)
+            .slice(0, 4)
+        : undefined;
+
+      const focusBias: [number, number, number] =
+        cameraPreset === 'close_right'
+          ? [0.42, 0.14, 0]
+          : cameraPreset === 'close_left'
+            ? [-0.38, 0.08, 0]
+            : cameraPreset === 'top_overview'
+              ? [0, 0.25, 0]
+              : cameraPreset === 'side_profile'
+                ? [0.22, -0.08, 0.05]
+                : [0, 0, 0];
+
+      return {
+        stepIndex: idx,
+        visualMode,
+        sceneTitle: sanitizeString(b.sceneTitle, 44) || `Scene ${idx + 1}`,
+        cameraPreset,
+        highlightLabel: sanitizeString(b.highlightLabel, 34) || 'KEY CONCEPT',
+        focusBias,
+        accentColor,
+        cutawayOpacity,
+        callouts,
+        compareLeft: parseCard(b.compareLeft),
+        compareRight: parseCard(b.compareRight),
+        formula: sanitizeString(b.formula, 48) || undefined,
+        stageNodes: stageNodes && stageNodes.length >= 2 ? stageNodes : undefined,
+        narrationMood,
+      };
+    });
+
+    if (beats.length === 0) {
+      throw new Error('Model returned empty storyboard beats.');
+    }
+
+    const payload = { beats };
+    if (videoPlanCache.size >= 50) {
+      const oldest = videoPlanCache.keys().next().value;
+      if (oldest) videoPlanCache.delete(oldest);
+    }
+    videoPlanCache.set(cacheKey, payload);
+
+    return { status: 200, payload };
+  } catch (err) {
+    console.error('Error in /api/video-plan:', err);
     return formatApiError(err);
   }
 }

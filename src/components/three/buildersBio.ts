@@ -261,35 +261,77 @@ export function buildNotochordScene(ctx: BuildContext): SceneBuildResult {
     root,
     labels,
     cameraShots,
-    update: (elapsed, phase, isPlaying) => {
-      // Gently float the embryo like suspended studio 3D footage
-      root.position.y = Math.sin(elapsed * 1.1) * 0.05;
-      root.rotation.y = Math.sin(elapsed * 0.45) * 0.16;
+    update: (elapsed, phase, isPlaying, beatProgress = 0.5, beat) => {
+      const mode = beat?.visualMode;
+      const hl = (beat?.highlightLabel || '').toLowerCase();
+      const mentionsNerve = /nerve|dorsal|hollow|স্নায়ু|तंत्रिका/.test(hl);
+      const mentionsVertebra = /vertebr|backbone|spine|মেরুদণ্ড|কশেরুকা|कशेरुकी|रीढ़/.test(hl);
+      const isMorph = mode === 'morph_transform' || mentionsVertebra || (!beat && phase === 3);
+      const isFlex = mode === 'force_mechanism';
+      const isXray = mode === 'xray_cutaway';
+      const isHero = mode === 'hero_reveal' || mode === 'summary_card';
 
-      // X-ray transparency: shell gets clearer during cutaway/support phases
-      const targetOpacity = phase === 1 ? 0.36 : phase === 2 ? 0.42 : phase === 3 ? 0.26 : 0.78;
-      shellMat.opacity = THREE.MathUtils.lerp(shellMat.opacity, targetOpacity, 0.08);
-      shellMat.depthWrite = shellMat.opacity > 0.6;
+      // Gently float the embryo; flex dynamically during axial-support beats!
+      root.position.y = Math.sin(elapsed * 1.1) * 0.05;
+      root.rotation.y = isFlex
+        ? Math.sin(elapsed * 2.2) * 0.28
+        : Math.sin(elapsed * 0.45) * 0.14;
+      root.rotation.z = isFlex ? Math.sin(elapsed * 2.6) * 0.095 : 0;
+
+      // X-ray transparency strictly driven by the spoken beat!
+      const targetOpacity = beat
+        ? Math.max(0.18, Math.min(0.9, beat.cutawayOpacity))
+        : phase === 1
+          ? 0.34
+          : phase === 2
+            ? 0.42
+            : phase === 3
+              ? 0.24
+              : 0.8;
+      shellMat.opacity = THREE.MathUtils.lerp(shellMat.opacity, targetOpacity, 0.11);
+      shellMat.depthWrite = shellMat.opacity > 0.62;
 
       // Glow highlight pulses on the Notochord rod
-      const pulse = 0.75 + Math.sin(elapsed * 3.4) * 0.35;
-      notoMat.emissiveIntensity = phase === 3 ? 0.35 : 0.85 * pulse;
-      haloMat.opacity = phase === 3 ? 0.08 : 0.24 + Math.sin(elapsed * 3.4) * 0.1;
+      const baseGlow = isMorph ? 0.28 : isXray || isFlex ? 1.25 : isHero ? 0.72 : 0.92;
+      notoMat.emissiveIntensity = baseGlow + Math.sin(elapsed * 4.0) * 0.24;
+      haloMat.opacity = isMorph ? 0.06 : isXray ? 0.38 : 0.22 + Math.sin(elapsed * 3.5) * 0.08;
 
-      // Traveling luminous orb along the flexible rod
-      const t = isPlaying ? (elapsed * 0.42) % 1 : 0.38;
+      // Traveling luminous orb synced directly to spoken beatProgress (head -> tail!)
+      const t = isPlaying
+        ? Math.max(0.02, Math.min(0.98, beatProgress * 0.85 + ((elapsed * 0.22) % 0.15)))
+        : 0.38;
       notoCurve.getPointAt(t, _pt);
       pulseOrb.position.copy(_pt);
-      const orbScale = 0.85 + Math.sin(elapsed * 7) * 0.22;
-      pulseOrb.scale.setScalar(phase === 3 ? 0.001 : orbScale);
+      const orbScale = isMorph ? 0.001 : 0.92 + Math.sin(elapsed * 7) * 0.22;
+      pulseOrb.scale.setScalar(orbScale);
 
-      // Reveal vertebral column cleanly on final Chordata -> Vertebrate phase
-      const targetVertOpacity = phase === 3 ? 0.96 : 0;
-      vertebraMat.opacity = THREE.MathUtils.lerp(vertebraMat.opacity, targetVertOpacity, 0.08);
+      // Reveal vertebral column SEQUENTIALLY (1 -> 14 bones popping in along beatProgress!)
+      const targetVertOpacity = isMorph ? 0.96 : mode === 'summary_card' ? 0.52 : 0;
+      vertebraMat.opacity = THREE.MathUtils.lerp(vertebraMat.opacity, targetVertOpacity, 0.12);
       vertebraeGroup.visible = vertebraMat.opacity > 0.03;
+      if (vertebraeGroup.visible) {
+        const revealedCount = isMorph
+          ? Math.max(1, Math.ceil(Math.min(1, beatProgress * 1.18) * vertebraCount))
+          : vertebraCount;
+        vertebraeGroup.children.forEach((seg, idx) => {
+          const shown = idx < revealedCount;
+          seg.visible = shown;
+          if (shown) {
+            const targetScale = 1;
+            seg.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), 0.18);
+          } else {
+            seg.scale.setScalar(0.01);
+          }
+        });
+      }
 
-      // Highlight dorsal hollow nerve cord brightly on phase 1
-      nerveMat.emissiveIntensity = phase === 1 ? 0.95 : 0.28;
+      // Highlight dorsal hollow nerve cord brightly when narrator speaks about it
+      nerveMat.emissiveIntensity =
+        mentionsNerve || mode === 'closeup_focus'
+          ? 1.15 + Math.sin(elapsed * 4.5) * 0.2
+          : isXray
+            ? 0.48
+            : 0.24;
     },
     disposeExtras: () => {
       fiberTex.dispose();
@@ -396,14 +438,25 @@ export function buildCellScene(ctx: BuildContext): SceneBuildResult {
       { pos: [2.1, 0.45, 3.1], target: [0.55, 0.05, 0.25] },
       { pos: [-0.9, -0.75, 3.7], target: [-0.2, -0.25, 0.1] },
     ],
-    update: (elapsed, phase, isPlaying) => {
-      if (isPlaying) root.rotation.y = Math.sin(elapsed * 0.35) * 0.28;
+    update: (elapsed, phase, isPlaying, beatProgress = 0.5, beat) => {
+      const hl = (beat?.highlightLabel || '').toLowerCase();
+      const memMat = membrane.material as THREE.MeshPhysicalMaterial;
+      const targetMemOp = beat ? Math.max(0.18, Math.min(0.75, beat.cutawayOpacity)) : 0.45;
+      memMat.opacity = THREE.MathUtils.lerp(memMat.opacity, targetMemOp, 0.1);
+
+      const nucActive = /nucle|dna|rna|gene|chromo|নিউক্লিয়াস|केंद्रक/.test(hl) || phase === 1;
+      const mitoActive = /mito|atp|energy|power|মাইটোকন্ড্রিয়া|শক্তি|माइटो/.test(hl) || phase === 2;
+      const vacActive = /vacuole|cyto|store|water|গহ্বর|রসধানী|রক্ত/.test(hl) || phase === 3;
+
+      if (isPlaying) root.rotation.y = Math.sin(elapsed * 0.4 + beatProgress * 1.4) * 0.32;
       root.position.y = Math.sin(elapsed * 1.0) * 0.05;
-      nucleolusMat.emissiveIntensity = phase === 1 ? 1.2 + Math.sin(elapsed * 4) * 0.3 : 0.45;
-      mitoMat.emissiveIntensity = phase === 2 ? 0.95 + Math.sin(elapsed * 4) * 0.25 : 0.22;
-      vacMat.opacity = phase === 3 ? 0.88 : 0.5;
+      nucleolusMat.emissiveIntensity = nucActive ? 1.35 + Math.sin(elapsed * 4.5) * 0.25 : 0.38;
+      nucleus.scale.setScalar(nucActive ? 1.08 + Math.sin(elapsed * 3) * 0.04 : 0.96);
+      mitoMat.emissiveIntensity = mitoActive ? 1.2 + Math.sin(elapsed * 4.5) * 0.25 : 0.22;
+      vacMat.opacity = vacActive ? 0.9 : 0.44;
       mitos.forEach((m, i) => {
-        m.rotation.z = mitoPositions[i][3] + Math.sin(elapsed * 1.6 + i) * 0.08;
+        m.rotation.z = mitoPositions[i][3] + Math.sin(elapsed * (mitoActive ? 3.0 : 1.4) + i) * 0.1;
+        m.scale.setScalar(mitoActive ? 1.12 : 1.0);
       });
     },
     disposeExtras: () => memTex.dispose(),
@@ -477,12 +530,17 @@ export function buildPhotosynthesisScene(): SceneBuildResult {
       { pos: [0.4, 0.4, 4.3], target: [0, 0, 0] },
       { pos: [1.7, 0.85, 4.2], target: [0.55, 0.1, 0] },
     ],
-    update: (elapsed, phase, isPlaying) => {
+    update: (elapsed, phase, isPlaying, beatProgress = 0.5, beat) => {
+      const mode = beat?.visualMode;
       const tBase = isPlaying ? elapsed : 1.2;
-      discMat.emissiveIntensity = phase === 1 || phase === 2 ? 0.72 : 0.28;
-      sunMat.emissiveIntensity = phase === 0 ? 1.45 : 0.9;
+      const shellMat = shell.material as THREE.MeshPhysicalMaterial;
+      shellMat.opacity = THREE.MathUtils.lerp(shellMat.opacity, beat ? Math.max(0.18, beat.cutawayOpacity * 0.65) : 0.34, 0.1);
+      discMat.emissiveIntensity = mode === 'xray_cutaway' || phase === 1 || phase === 2 ? 0.88 : 0.28;
+      sunMat.emissiveIntensity = mode === 'hero_reveal' || phase === 0 ? 1.55 : 0.9;
+      const showPhotons = mode !== 'summary_card';
       photons.forEach((p, i) => {
-        const u = (tBase * 0.65 + i / photons.length) % 1;
+        p.visible = showPhotons;
+        const u = (beatProgress * 0.8 + tBase * 0.45 + i / photons.length) % 1;
         p.position.set(
           THREE.MathUtils.lerp(-1.9, -0.1, u),
           THREE.MathUtils.lerp(1.3, 0.15, u),
@@ -491,12 +549,13 @@ export function buildPhotosynthesisScene(): SceneBuildResult {
         p.scale.setScalar(0.65 + Math.sin(u * Math.PI) * 0.5);
       });
       outputs.forEach((o, i) => {
-        const u = (tBase * 0.5 + i / outputs.length) % 1;
+        const u = (beatProgress * 0.9 + tBase * 0.35 + i / outputs.length) % 1;
         o.position.set(
           THREE.MathUtils.lerp(0.65, 2.25, u),
           THREE.MathUtils.lerp(0, 1.15, u) + Math.sin(i + tBase) * 0.12,
           Math.cos(i * 1.4) * 0.35,
         );
+        o.scale.setScalar(mode === 'morph_transform' || mode === 'flow_transport' ? 1.25 : 0.9);
       });
     },
   };
@@ -542,13 +601,27 @@ export function buildSafeCellularScene(): SceneBuildResult {
       { pos: [0.6, 0.35, 4.9], target: [0, 0, 0] },
       { pos: [-0.4, 0.45, 5.4], target: [0, 0, 0] },
     ],
-    update: (elapsed, phase) => {
-      const split = phase === 0 ? 0 : phase === 1 ? 0.12 : phase === 2 ? 0.65 : 1.08;
-      cellLeft.position.x = THREE.MathUtils.lerp(cellLeft.position.x, -split, 0.08);
-      cellRight.position.x = THREE.MathUtils.lerp(cellRight.position.x, split, 0.08);
-      chromGroupL.position.x = THREE.MathUtils.lerp(chromGroupL.position.x, -split * 0.92, 0.08);
-      chromGroupR.position.x = THREE.MathUtils.lerp(chromGroupR.position.x, split * 0.92, 0.08);
-      chromMatA.emissiveIntensity = 0.6 + Math.sin(elapsed * 3) * 0.25;
+    update: (elapsed, phase, _isPlaying, beatProgress = 0.5, beat) => {
+      const mode = beat?.visualMode;
+      const split =
+        mode === 'hero_reveal'
+          ? 0
+          : mode === 'morph_transform'
+            ? THREE.MathUtils.lerp(0.28, 1.18, beatProgress)
+            : mode === 'compare_split' || mode === 'summary_card'
+              ? 1.15
+              : phase === 0
+                ? 0
+                : phase === 1
+                  ? 0.15
+                  : phase === 2
+                    ? 0.68
+                    : 1.08;
+      cellLeft.position.x = THREE.MathUtils.lerp(cellLeft.position.x, -split, 0.1);
+      cellRight.position.x = THREE.MathUtils.lerp(cellRight.position.x, split, 0.1);
+      chromGroupL.position.x = THREE.MathUtils.lerp(chromGroupL.position.x, -split * 0.92, 0.1);
+      chromGroupR.position.x = THREE.MathUtils.lerp(chromGroupR.position.x, split * 0.92, 0.1);
+      chromMatA.emissiveIntensity = 0.65 + Math.sin(elapsed * 3.5) * 0.25;
       root.position.y = Math.sin(elapsed * 1.1) * 0.04;
     },
   };
@@ -617,12 +690,19 @@ export function buildSafeBotanicalScene(): SceneBuildResult {
       { pos: [-1.4, 0.65, 3.6], target: [0, 0.2, 0] },
       { pos: [0.5, 0.15, 3.4], target: [0, -0.15, 0] },
     ],
-    update: (elapsed, phase) => {
-      root.rotation.y = Math.sin(elapsed * 0.4) * 0.25;
-      if (phase === 0) pollen.position.set(-0.85, 1.12 + Math.sin(elapsed * 2.5) * 0.08, 0.2);
-      else if (phase === 1) pollen.position.set(THREE.MathUtils.lerp(-0.85, 0, (Math.sin(elapsed * 1.4) + 1) / 2), 1.08, 0.05);
-      else if (phase === 2) pollen.position.set(0, THREE.MathUtils.lerp(1.0, -0.1, (elapsed * 0.45) % 1), 0.08);
-      else pollen.position.set(0, -0.22, 0.08);
+    update: (elapsed, phase, _isPlaying, beatProgress = 0.5, beat) => {
+      const mode = beat?.visualMode;
+      root.rotation.y = Math.sin(elapsed * 0.4 + beatProgress * 0.9) * 0.28;
+      if (mode === 'hero_reveal' || phase === 0) {
+        pollen.position.set(-0.85, 1.12 + Math.sin(elapsed * 2.5) * 0.08, 0.2);
+      } else if (mode === 'flow_transport' || phase === 1) {
+        pollen.position.set(THREE.MathUtils.lerp(-0.85, 0, beatProgress), 1.08, 0.05);
+      } else if (mode === 'xray_cutaway' || phase === 2) {
+        pollen.position.set(0, THREE.MathUtils.lerp(1.0, -0.18, beatProgress), 0.08);
+      } else {
+        pollen.position.set(0, -0.22, 0.08);
+        ovule.scale.setScalar(1.22 + Math.sin(elapsed * 4) * 0.1);
+      }
     },
   };
 }
@@ -704,14 +784,19 @@ export function buildFlowchartScene(
       { pos: [0.8, 0.75, 4.7], target: [0.35, 0, 0] },
       { pos: [0, 1.15, 5.4], target: [0, 0, 0] },
     ],
-    update: (elapsed, phase, isPlaying) => {
+    update: (elapsed, phase, isPlaying, beatProgress = 0.5, beat) => {
+      const mode = beat?.visualMode;
+      const activeIdx = Math.min(3, Math.max(0, phase));
       nodeMats.forEach((m, i) => {
-        const active = i === phase;
-        m.emissiveIntensity = THREE.MathUtils.lerp(m.emissiveIntensity, active ? 0.95 : 0.16, 0.1);
+        const active = i === activeIdx || mode === 'summary_card';
+        m.emissiveIntensity = THREE.MathUtils.lerp(m.emissiveIntensity, active ? 0.98 : 0.14, 0.12);
       });
-      const t = isPlaying ? (elapsed * 0.3) % 1 : phase / 3;
-      path.getPointAt(Math.min(1, Math.max(0, t)), orb.position);
-      root.rotation.y = Math.sin(elapsed * 0.35) * 0.12;
+      const t = isPlaying
+        ? Math.min(1, Math.max(0, (activeIdx + beatProgress) / 4))
+        : activeIdx / 3;
+      path.getPointAt(t, orb.position);
+      root.rotation.y = Math.sin(elapsed * 0.35 + activeIdx * 0.5) * 0.18;
+      root.position.y = Math.sin(elapsed * 1.1) * 0.04;
     },
   };
 }

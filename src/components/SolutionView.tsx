@@ -61,6 +61,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
   const [activeTab, setActiveTab] = useState<'only' | 'steps'>('only');
   const [visibleCount, setVisibleCount] = useState(0);
   const [activeLineIdx, setActiveLineIdx] = useState(-1);
+  const [activeStepProgress, setActiveStepProgress] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -110,6 +111,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
     setIsPlaying(false);
     setIsPaused(false);
     setIsBuffering(false);
+    setActiveStepProgress(null);
   }, []);
 
   useEffect(() => {
@@ -178,7 +180,14 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
           if (runTokenRef.current !== token) return;
           currentIdxRef.current = stepIdx;
           setActiveLineIdx(stepIdx);
+          setActiveStepProgress(0);
           setVisibleCount((prev) => Math.max(prev, stepIdx + 1));
+        },
+        onStepProgress: (stepIdx, progress) => {
+          if (runTokenRef.current !== token) return;
+          if (stepIdx === currentIdxRef.current) {
+            setActiveStepProgress(progress);
+          }
         },
         onBufferingChange: (buffering) => {
           if (runTokenRef.current !== token) return;
@@ -195,6 +204,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
           setIsBuffering(false);
           setHasFinished(true);
           setActiveLineIdx(-1);
+          setActiveStepProgress(null);
           setVisibleCount(solution.steps.length);
         },
         onError: () => {
@@ -435,6 +445,7 @@ export const SolutionView: React.FC<SolutionViewProps> = ({
                   languageNativeLabel={langInfo.nativeLabel}
                   dir={langInfo.dir || 'ltr'}
                   activeLineIdx={activeLineIdx}
+                  stepProgressOverride={activeStepProgress}
                   visibleCount={visibleCount}
                   isPlaying={isPlaying}
                   isPaused={isPaused}

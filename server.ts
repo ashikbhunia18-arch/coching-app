@@ -8,6 +8,7 @@ import {
   handleExamGradeSaq,
   handleSolve,
   handleTts,
+  handleVideoPlan,
 } from './api/_lib/gemini.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -50,6 +51,11 @@ async function startServer() {
 
   app.post('/api/tts', async (req: Request, res: Response) => {
     const result = await handleTts(req.body);
+    res.status(result.status).json(result.payload);
+  });
+
+  app.post('/api/video-plan', async (req: Request, res: Response) => {
+    const result = await handleVideoPlan(req.body);
     res.status(result.status).json(result.payload);
   });
 
