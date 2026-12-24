@@ -241,6 +241,14 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const stackRef = useRef<RouteState[]>(routeStack);
   stackRef.current = routeStack;
+  const isProfileSetupActive = Boolean(authReady && fbUser && (needsProfileSetup || !profile));
+  const isProfileSetupActiveRef = useRef<boolean>(isProfileSetupActive);
+  isProfileSetupActiveRef.current = isProfileSetupActive;
+  const setupSavingRef = useRef<boolean>(setupSaving);
+  setupSavingRef.current = setupSaving;
+  const fbUserRef = useRef<User | null>(fbUser);
+  fbUserRef.current = fbUser;
+  const abandonSetupInFlightRef = useRef<boolean>(false);
 
   const userKey = fbUser ? fbUser.uid : '';
   const currentRoute = routeStack[routeStack.length - 1] ?? INITIAL_ROUTE;
@@ -463,6 +471,41 @@ export default function App() {
 
     const handleBackAction = (fromNative: boolean, stateDepth?: number) => {
       stopAllSpeech();
+
+      // If the user presses Back while creating their profile, cancel setup and sign out
+      // so they must log in again freshly. Minimizing/switching tabs never triggers popstate.
+      if (isProfileSetupActiveRef.current) {
+        if (setupSavingRef.current || abandonSetupInFlightRef.current) {
+          return;
+        }
+        abandonSetupInFlightRef.current = true;
+        const activeUid = fbUserRef.current?.uid;
+        clearStoredSession();
+        if (activeUid) clearStoredAvatar(activeUid);
+        setFbUser(null);
+        setNeedsProfileSetup(false);
+        setProfile(null);
+        setAvatarUrl(null);
+        setDoubts([]);
+        setExams([]);
+        setSetupError(null);
+        setAuthError(null);
+        setRouteStack([INITIAL_ROUTE]);
+        try {
+          window.history.replaceState({ vpDepth: 0, screen: 'login' }, '');
+        } catch {
+          // Ignore sandbox history restrictions
+        }
+        signOut(auth)
+          .catch(() => {
+            // Ensure local state remains signed out even if network is slow
+          })
+          .finally(() => {
+            abandonSetupInFlightRef.current = false;
+          });
+        return;
+      }
+
       const current = stackRef.current;
 
       if (current.length > 1) {
@@ -588,6 +631,21 @@ export default function App() {
       }
     };
   }, [showProtectionNotice]);
+
+  // Push a dedicated browser history entry whenever Profile Setup opens so pressing the
+  // PC/browser Back button stays on the app and cleanly triggers sign-out back to Login.
+  // Minimizing the browser window, switching tabs, or losing focus does not affect this.
+  useEffect(() => {
+    if (!isProfileSetupActive || abandonSetupInFlightRef.current) return;
+    try {
+      const currentState = window.history.state as { screen?: string } | null;
+      if (currentState?.screen !== 'profile_setup') {
+        window.history.pushState({ vpDepth: 0, screen: 'profile_setup' }, '');
+      }
+    } catch {
+      // Ignore sandbox history restrictions
+    }
+  }, [isProfileSetupActive]);
 
   const pushRoute = useCallback((next: RouteState) => {
     stopAllSpeech();
@@ -808,6 +866,11 @@ export default function App() {
       saveStoredProfile(created);
       setNeedsProfileSetup(false);
       setRouteStack([INITIAL_ROUTE]);
+      try {
+        window.history.replaceState({ vpDepth: 0, screen: 'home' }, '');
+      } catch {
+        // Ignore sandbox history restrictions
+      }
       logUserActivity({
         userId: fbUser.uid,
         userEmail: fbUser.email || created.email,

@@ -510,7 +510,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                       <span>#{rank}</span>
                     </span>
                     <UserAvatar
-                      src={isMe ? (avatarUrl || avatarMap[entry.uid] || null) : (avatarMap[entry.uid] || null)}
+                      src={isMe ? avatarUrl : (avatarMap[entry.uid] || null)}
                       name={entry.nickname}
                       sizeClass={rank === 1 ? 'w-12 h-12' : 'w-10 h-10'}
                       textClass="text-sm"
@@ -617,7 +617,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                         </span>
 
                         <UserAvatar
-                          src={isMe ? (avatarUrl || avatarMap[entry.uid] || null) : (avatarMap[entry.uid] || null)}
+                          src={isMe ? avatarUrl : (avatarMap[entry.uid] || null)}
                           name={entry.nickname}
                           sizeClass="w-9 h-9"
                           textClass="text-xs"
