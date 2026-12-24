@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Box,
   ChevronLeft,
   ChevronRight,
   FastForward,
@@ -16,6 +17,8 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import { Explainer3DCanvas } from './three/Explainer3DCanvas';
+import type { DiagramTheme } from './three/types';
 
 interface SolutionVideoPlayerProps {
   question: string;
@@ -37,30 +40,6 @@ interface SolutionVideoPlayerProps {
   onJumpToLine: (lineIndex: number) => void;
   onCloseVideo: () => void;
 }
-
-type DiagramTheme =
-  | 'bio_safe_cellular'
-  | 'bio_safe_botanical'
-  | 'bio_flowchart'
-  | 'bio_cell'
-  | 'bio_photosynthesis'
-  | 'physics_optics'
-  | 'physics_circuit'
-  | 'physics_wave'
-  | 'physics_mechanics'
-  | 'chemistry_atom'
-  | 'chemistry_reaction'
-  | 'math_whiteboard'
-  | 'math_trig'
-  | 'math_geometry'
-  | 'math_graph'
-  | 'geo_monsoon'
-  | 'geo_relief'
-  | 'geo_layers'
-  | 'concept_flowchart'
-  | 'econ_graph'
-  | 'cs_logic'
-  | 'bio_ecology';
 
 interface VideoLabels {
   videoLesson: string;
@@ -85,6 +64,8 @@ interface VideoLabels {
   questionLabel: string;
   seekLabel: string;
   secondsShort: (sec: number) => string;
+  badge3D: string;
+  hint3D: string;
 }
 
 function getVideoLabels(langCode: string): VideoLabels {
@@ -112,6 +93,8 @@ function getVideoLabels(langCode: string): VideoLabels {
       questionLabel: 'প্রশ্ন',
       seekLabel: 'ভিডিও টাইমলাইন',
       secondsShort: (sec) => `${sec} সে.`,
+      badge3D: '3D',
+      hint3D: '3D মডেল · ঘুরিয়ে দেখো · ডাবল ট্যাপ ±৫ সে.',
     };
   }
   if (langCode === 'hi') {
@@ -138,6 +121,8 @@ function getVideoLabels(langCode: string): VideoLabels {
       questionLabel: 'प्रश्न',
       seekLabel: 'वीडियो टाइमलाइन',
       secondsShort: (sec) => `${sec} से.`,
+      badge3D: '3D',
+      hint3D: '3D मॉडल · घुमाएं · डबल टैप ±5 से.',
     };
   }
   return {
@@ -163,6 +148,8 @@ function getVideoLabels(langCode: string): VideoLabels {
     questionLabel: 'Question',
     seekLabel: 'Video timeline',
     secondsShort: (sec) => `${sec}s`,
+    badge3D: '3D',
+    hint3D: '3D Model · Drag to rotate · Double-tap ±5s',
   };
 }
 
@@ -232,6 +219,36 @@ function pickDiagramTheme(subject: string, question: string, steps: string[]): {
 } {
   const s = (subject || '').toLowerCase();
   const corpus = `${question} ${steps.join(' ')}`.toLowerCase();
+
+  // Check anatomical Chordata / Notochord / Vertebral column first so it gets the 3D embryo cutaway
+  const notochordKeywords = [
+    'notochord',
+    'chordata',
+    'chordate',
+    'chordates',
+    'cephalochordata',
+    'urochordata',
+    'vertebrata',
+    'vertebral column',
+    'nerve cord',
+    'dorsal hollow',
+    'animal kingdom',
+    'backbone',
+    'spinal cord',
+    'protochordata',
+    'নটোকর্ড',
+    'কর্ডাটা',
+    'মেরুদণ্ডী',
+    'স্নায়ুরজ্জু',
+    'প্রাণীরাজ্য',
+    'नोटोकॉर्ड',
+    'कॉर्डेटा',
+    'कशेरुकी',
+    'तंत्रिका रज्जु',
+  ];
+  if (notochordKeywords.some((kw) => corpus.includes(kw))) {
+    return { theme: 'bio_notochord', isSafeSchematic: false };
+  }
 
   // Strict textbook safety override for reproduction / sensitive biology topics
   if (isSensitiveBiologyTopic(subject, question, steps)) {
@@ -1616,6 +1633,8 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
     null,
   );
 
+  const [webglFallback, setWebglFallback] = useState(false);
+
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const pendingOffsetRef = useRef<{ stepIdx: number; sec: number } | null>(null);
   const lastTapRef = useRef<{ side: 'left' | 'right'; time: number } | null>(null);
@@ -1628,6 +1647,7 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
     [subject, question, steps],
   );
   const isWhiteboardMode = theme === 'math_whiteboard';
+  const is3DMode = !isWhiteboardMode && !webglFallback;
 
   // Estimate per-step playback durations from character length so the timeline moves naturally
   const { stepDurations, stepStartTimes, totalDuration } = useMemo(() => {
@@ -1863,12 +1883,18 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
               {isWhiteboardMode ? labels.boardLesson : labels.videoLesson} · {languageNativeLabel}
             </p>
             <p className="text-[11px] text-slate-400 truncate">
-              {labels.continuous} · {labels.skipHint}
+              {is3DMode ? labels.hint3D : `${labels.continuous} · ${labels.skipHint}`}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {is3DMode && (
+            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 text-[11px] font-semibold tracking-wide">
+              <Box className="w-3.5 h-3.5" />
+              <span>{labels.badge3D}</span>
+            </span>
+          )}
           {isSafeSchematic && (
             <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-medium">
               <ShieldCheck className="w-3.5 h-3.5" />
@@ -1914,7 +1940,7 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
         </div>
       </div>
 
-      {/* Stage (Whiteboard for normal math OR Animated Diagram for conceptual math & other subjects) */}
+      {/* Stage (Whiteboard for normal math OR interactive 3D Studio Explainer for conceptual math & other subjects) */}
       <div className={`relative flex flex-col justify-center ${isFullscreen ? 'flex-1 min-h-0' : ''}`}>
         <div
           className={`relative w-full overflow-hidden flex items-center justify-center ${
@@ -1922,9 +1948,13 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
               ? isFullscreen
                 ? 'flex-1 min-h-[260px]'
                 : 'h-[300px] sm:h-[340px]'
-              : isFullscreen
-                ? 'flex-1 min-h-[260px] bg-gradient-to-b from-slate-900 to-slate-950 px-2 sm:px-4'
-                : 'aspect-[16/9] max-h-[320px] bg-gradient-to-b from-slate-900 to-slate-950 px-2 sm:px-4'
+              : is3DMode
+                ? isFullscreen
+                  ? 'flex-1 min-h-[260px] bg-[#E6EEF6]'
+                  : 'aspect-[16/9] min-h-[260px] max-h-[380px] bg-[#E6EEF6]'
+                : isFullscreen
+                  ? 'flex-1 min-h-[260px] bg-gradient-to-b from-slate-900 to-slate-950 px-2 sm:px-4'
+                  : 'aspect-[16/9] max-h-[320px] bg-gradient-to-b from-slate-900 to-slate-950 px-2 sm:px-4'
           }`}
         >
           {isWhiteboardMode ? (
@@ -1940,17 +1970,35 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
               isFullscreen={isFullscreen}
               dir={dir}
             />
+          ) : is3DMode ? (
+            <>
+              <Explainer3DCanvas
+                theme={theme}
+                stepIdx={previewStepIdx}
+                totalSteps={safeTotal}
+                isPlaying={isPlaying && !isScrubbing}
+                onDoubleTapSide={(side) => {
+                  if (!hasStartedOnce) return;
+                  handleSkipBy(side === 'right' ? 5 : -5);
+                }}
+                onWebGLUnavailable={() => setWebglFallback(true)}
+              />
+              {/* Crisp studio corner stage indicator (no backdrop-blur or pulse over WebGL) */}
+              <div className="pointer-events-none absolute top-2.5 left-3 z-10 px-2 py-0.5 rounded bg-white/90 border border-sky-200 font-mono text-[10px] font-bold tracking-wider text-[#0C2D4A] uppercase shadow-sm">
+                STAGE {String(previewStepIdx + 1).padStart(2, '0')} / {String(safeTotal).padStart(2, '0')}
+              </div>
+            </>
           ) : (
             <AnimatedDiagramCanvas
-              theme={theme}
+              theme={theme === 'bio_notochord' ? 'bio_cell' : theme}
               stepIdx={previewStepIdx}
               totalSteps={safeTotal}
               isPlaying={isPlaying}
             />
           )}
 
-          {/* Double-tap ±5s skip zones (active once lesson starts; never blocks buttons) */}
-          {hasStartedOnce && (
+          {/* Double-tap ±5s skip zones (only for non-3D modes so OrbitControls drag works smoothly!) */}
+          {hasStartedOnce && !is3DMode && (
             <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-2">
               <div
                 aria-hidden="true"
@@ -1965,7 +2013,7 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
             </div>
           )}
 
-          {/* Animated ±5s skip ripple overlay */}
+          {/* Animated ±5s skip ripple overlay (solid translucent surface over WebGL, no backdrop-blur) */}
           {skipFeedback && (
             <div
               key={skipFeedback.key}
@@ -1974,7 +2022,11 @@ export const SolutionVideoPlayer: React.FC<SolutionVideoPlayerProps> = ({
                 skipFeedback.side === 'left' ? 'left-0' : 'right-0'
               }`}
             >
-              <div className="vp-skip-ripple flex flex-col items-center justify-center gap-1 w-24 h-24 rounded-full bg-slate-950/75 border border-white/20 text-white shadow-xl backdrop-blur-xs">
+              <div
+                className={`vp-skip-ripple flex flex-col items-center justify-center gap-1 w-24 h-24 rounded-full border border-white/20 text-white shadow-xl ${
+                  is3DMode ? 'bg-slate-950/85' : 'bg-slate-950/75 backdrop-blur-xs'
+                }`}
+              >
                 {skipFeedback.side === 'left' ? (
                   <Rewind className="w-6 h-6 text-sky-300" />
                 ) : (
